@@ -1,3 +1,4 @@
+import type { LiveSession, LiveEvent } from '../../copilot/live-deepgram'
 import type Langfuse from 'langfuse'
 
 // ─── STT Provider Interface ─────────────────────────────────────────────────
@@ -54,6 +55,13 @@ export interface STTStreamSession {
   abort(): void
 }
 
+export interface LiveStreamOpts {
+  sampleRate: number
+  diarize: boolean
+  onEvent: (event: LiveEvent) => void
+  onError: (error: Error) => void
+}
+
 export interface STTProvider {
   /** Stable id used in settings (`stt_provider`) and traces. */
   id: 'groq' | 'openai' | 'openai-gpt-transcribe' | 'nvidia' | 'nvidia-nemotron' | 'local' | 'deepgram' | 'assemblyai' | 'elevenlabs' | 'openai-realtime'
@@ -65,4 +73,5 @@ export interface STTProvider {
   transcribe(opts: TranscribeOpts): Promise<string>
   /** Optional: start a streaming session. Only set on providers with `streaming` capability. */
   startStream?(opts: StreamOpts): Promise<STTStreamSession>
+  startLiveStream?(opts: LiveStreamOpts): Promise<LiveSession>
 }

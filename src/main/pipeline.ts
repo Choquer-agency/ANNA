@@ -1,10 +1,11 @@
 import { app, clipboard, ipcMain } from 'electron'
 import { syncSession } from './convex'
 import { join } from 'path'
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'fs'
+import { mkdirSync, writeFileSync, readFileSync, existsSync, statfsSync } from 'fs'
 import { getPlatform } from './platform'
 import { startRecording, stopRecording, getRecordingState, getRecordingDuration, setPcmChunkConsumer } from './audio'
 import { resolveStreamingProvider } from './transcribe'
+import { saveDictationAudio } from './dictation-storage'
 import { StreamingCapture } from './transcribe/streaming-capture'
 import { createSession, updateSession, getSessionById, getSnippets, getDictionaryEntries, getStyleProfileForApp, getSetting, setSetting, getSessions, getStats, getWeeklyStats } from './db'
 import { isMeetingRecording } from './meetings'
@@ -480,22 +481,40 @@ async function runPipeline(
     return
   }
 
-  // Create session
-  const session = createSession({
-    app_name: activeWin?.appName ?? null,
-    app_bundle_id: activeWin?.appId ?? null,
-    window_title: activeWin?.title ?? null
-  })
-  updateSession(session.id, { duration_ms: durationMs })
-
-  // Save audio file
-  console.time('[pipeline] saveAudio')
-  const audioDir = join(app.getPath('userData'), 'audio')
-  mkdirSync(audioDir, { recursive: true })
-  const audioPath = join(audioDir, `${session.id}.wav`)
-  writeFileSync(audioPath, wavBuffer)
-  updateSession(session.id, { audio_path: audioPath })
-  console.timeEnd('[pipeline] saveAudio')
+  // Persistence errors happen before the network pipeline: handle them explicitly.
+  let created: ReturnType<typeof createSession> | undefined
+  try {
+    created = createSession({
+      app_name: activeWin?.appName ?? null,
+      app_bundle_id: activeWin?.appId ?? null,
+      window_title: activeWin?.title ?? null
+    })
+    updateSession(created.id, { duration_ms: durationMs })
+    const saved = saveDictationAudio({
+      directory: join(app.getPath('userData'), 'audio'), id: created.id,
+      wav: wavBuffer, streamedTranscript: preTranscribed,
+      update: fields => updateSession(created!.id, fields)
+    })
+    if (!saved.audioSaved) {
+      // The transcript is already safe; complete visibly even without an audio attachment.
+      const text = preTranscribed!
+      updateSession(created.id, { status: 'completed', processed_transcript: text,
+        word_count: text.trim().split(/\s+/).length, error: saved.warning })
+      sendComplete(created.id)
+      sendError(`${saved.warning} Your transcript is saved in History; copy it from there.`)
+      hideRecordingIndicator()
+      return
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (created) {
+      try { updateSession(created.id, { status: 'failed', error: message }) } catch { /* disk may also prevent database writes */ }
+    }
+    sendError(message)
+    hideRecordingIndicator()
+    return
+  }
+  const session = created
 
   // Trace name and mode are updated after transcription when we know the mode
   console.time('[pipeline] langfuseTrace')
@@ -905,6 +924,18 @@ export async function handleHotkeyToggle(): Promise<void> {
     } catch (err) {
       console.error('[pipeline] Paywall check error:', err)
       // Don't block recording on check failure
+    }
+
+    // Leave headroom for a full-length WAV and SQLite writes on this volume.
+    try {
+      const disk = statfsSync(app.getPath('userData'))
+      if (disk.bavail * disk.bsize < 512 * 1024 * 1024) {
+        sendError('Anna needs at least 512 MB of free disk space before recording. Free some space, then try again.')
+        return
+      }
+    } catch (error) {
+      sendError(`Cannot check recording storage: ${error instanceof Error ? error.message : String(error)}`)
+      return
     }
 
     // Start recording

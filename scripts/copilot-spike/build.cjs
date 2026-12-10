@@ -1,0 +1,32 @@
+// Builds an isolated Phase 0 app using ANNA's installed Electron runtime.
+const fs = require('node:fs')
+const path = require('node:path')
+const {execFileSync} = require('node:child_process')
+const plist = require('plist')
+async function main() {
+ const root = path.resolve(__dirname, '../..')
+ const output = path.join(root, 'out/copilot-spike')
+ fs.mkdirSync(output, {recursive:true})
+ require('esbuild').buildSync({entryPoints:[path.join(__dirname,'main.ts')],outfile:path.join(output,'main.cjs'),bundle:true,platform:'node',external:['electron']})
+ for(const file of ['index.html','preload.cjs'])fs.copyFileSync(path.join(__dirname,file),path.join(output,file))
+ fs.writeFileSync(path.join(output,'package.json'),JSON.stringify({name:'anna-copilot-spike',version:'0.0.1',main:'main.cjs'}))
+ if(!process.argv.includes('--signed'))return
+ const bundle = path.join(root,'dist/ANNA Copilot Spike.app')
+ if(fs.existsSync(bundle))throw Error('Bundle already exists; move it aside before rebuilding to preserve test identity deliberately')
+ const disk=fs.statfsSync(root)
+ if(disk.bavail*disk.bsize<1_500_000_000)throw Error('Need at least 1.5 GB free to copy and sign Electron safely. No existing bundles were deleted.')
+ execFileSync('ditto',[path.join(root,'node_modules/electron/dist/Electron.app'),bundle])
+ const resources=path.join(bundle,'Contents/Resources')
+ fs.cpSync(output,path.join(resources,'app'),{recursive:true})
+ fs.copyFileSync(path.join(root,'resources/anna-audio-tap'),path.join(resources,'anna-audio-tap'))
+ const file=path.join(bundle,'Contents/Info.plist')
+ const info=plist.parse(fs.readFileSync(file,'utf8'))
+ Object.assign(info,{CFBundleIdentifier:'com.anna.dictation.copilot-spike',CFBundleName:'ANNA Copilot Spike',CFBundleDisplayName:'ANNA Copilot Spike',NSMicrophoneUsageDescription:'Phase 0 records your microphone to a local Me WAV and streams it to Deepgram.',NSAudioCaptureUsageDescription:'Phase 0 records Chrome or all system audio to a local Them WAV and streams it to Deepgram.',NSScreenCaptureUsageDescription:'ScreenCaptureKit supplies system audio for the Phase 0 test. No screen frames are saved.'})
+ fs.writeFileSync(file,plist.build(info))
+ const identity='Developer ID Application: Bryce Choquer (VAC2837QGB)'
+ execFileSync('codesign',['--force','--options','runtime','--timestamp','--sign',identity,path.join(resources,'anna-audio-tap')])
+ await require('@electron/osx-sign').signAsync({app:bundle,identity,hardenedRuntime:true,optionsForFile:()=>({entitlements:path.join(root,'buildResources/entitlements.mac.plist')})})
+ execFileSync('codesign',['--verify','--deep','--strict','--verbose=2',bundle],{stdio:'inherit'})
+ console.log(bundle)
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

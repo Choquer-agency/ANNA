@@ -1,6 +1,6 @@
 {
   "name": "anna",
-  "version": "1.0.48",
+  "version": "1.0.49",
   "description": "ANNA - AI Voice Dictation",
   "main": "./out/main/index.js",
   "author": "Bryce Choquer",
@@ -13,7 +13,7 @@
     "build:fn-helper": "bash scripts/build-fn-helper.sh",
     "build:accessibility-probe": "bash scripts/build-accessibility-probe.sh",
     "build:anna-helper": "bash scripts/build-anna-helper.sh",
-    "build:natives": "npm run build:fn-helper && npm run build:accessibility-probe && npm run build:anna-helper",
+    "build:natives": "npm run build:fn-helper && npm run build:accessibility-probe && npm run build:anna-helper && npm run build:audio-tap",
     "install:cross-arch": "bash scripts/install-cross-arch.sh",
     "build:mac": "npm run install:cross-arch && npm run build:natives && electron-vite build && electron-builder --mac --config",
     "build:mac:signed": "npm run install:cross-arch && npm run build:natives && electron-vite build && electron-builder --mac --config",
@@ -26,7 +26,13 @@
     "test:meetings": "node --test scripts/test-meetings.cjs",
     "setup:nvidia": "node scripts/setup-nvidia.cjs",
     "benchmark": "npx tsx scripts/benchmark.ts",
-    "benchmark:accent": "npx tsx scripts/benchmark.ts --test=accent"
+    "benchmark:accent": "npx tsx scripts/benchmark.ts --test=accent",
+    "build:audio-tap": "bash scripts/build-audio-tap.sh",
+    "spike:copilot:build": "npm run build:audio-tap && node scripts/copilot-spike/build.cjs",
+    "spike:copilot:signed": "npm run build:audio-tap && node scripts/copilot-spike/build.cjs --signed",
+    "spike:copilot": "npm run spike:copilot:build && env -u ELECTRON_RUN_AS_NODE electron out/copilot-spike",
+    "test:copilot": "node --test scripts/test-copilot.cjs",
+    "test:storage": "node --test scripts/test-dictation-storage.cjs"
   },
   "build": {
     "appId": "com.anna.dictation",
@@ -36,7 +42,8 @@
       "buildResources": "buildResources"
     },
     "files": [
-      "out/**/*"
+      "out/**/*",
+      "!out/copilot-spike/**/*"
     ],
     "mac": {
       "category": "public.app-category.productivity",
@@ -75,8 +82,16 @@
         {
           "from": "resources/anna-helper",
           "to": "anna-helper"
+        },
+        {
+          "from": "resources/anna-audio-tap",
+          "to": "anna-audio-tap"
         }
-      ]
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Anna uses your microphone for dictation and meeting transcription.",
+        "NSAudioCaptureUsageDescription": "Anna captures selected application or system audio for meeting transcription."
+      }
     },
     "win": {
       "target": [

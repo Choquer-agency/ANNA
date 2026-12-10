@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><title>ANNA — Phase 0 audio spike</title>
+<style>body{font:17px system-ui;background:#181824;color:#eee;margin:28px}button,select{font:inherit;padding:10px;margin:6px}pre{white-space:pre-wrap;font:14px monospace;max-height:450px;overflow:auto}.warning{color:#ffd382}</style>
+<h1>ANNA · Phase 0 capture test</h1>
+<p>Diagnostic sequence: 10 seconds of your voice with remote audio silent; 10 seconds of remote voice while you stay silent; then both silent. Use headphones throughout.</p>
+<p>Headphones required. Tell participants you are recording and AI-transcribing.</p>
+<p class="warning">Audio goes to Deepgram; WAVs and transcript stay local. Chrome mode captures ALL Chrome tabs. System mode captures ALL system playback. No video is saved.</p>
+<select id="scope"><option value="chrome">Chrome audio</option><option value="system">Whole-system audio</option></select>
+<button id="start">Start capture</button><button id="stop" disabled>Stop & save WAVs</button>
+<p id="status">Ready. Start only when you want recording to begin.</p><pre id="log"></pre>
+<script>
+let stream,ctx,node,source
+const start=document.querySelector('#start'),stop=document.querySelector('#stop'),status=document.querySelector('#status'),log=document.querySelector('#log')
+window.spike.on(event=>{log.textContent+=JSON.stringify(event)+'\n';log.scrollTop=log.scrollHeight;if(event.type==='error'){status.textContent=event.message;void closeMic()}if(event.type==='stopped'){void closeMic();stop.disabled=true;start.disabled=false}})
+async function closeMic(){const old=ctx;ctx=null;node?.disconnect();node=null;source?.disconnect();source=null;stream?.getTracks().forEach(t=>t.stop());stream=null;if(old&&old.state!=="closed")await old.close()}
+start.onclick=async()=>{start.disabled=true;try{
+ stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:false}})
+ ctx=new AudioContext({sampleRate:16000});await ctx.resume();if(ctx.sampleRate!==16000)throw Error('16 kHz mic unavailable')
+ await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([`class Capture extends AudioWorkletProcessor {constructor(){super();this.samples=[]}process(inputs){const a=inputs[0]?.[0];if(a){for(const v of a)this.samples.push(v);if(this.samples.length>=1600){const pcm=new Int16Array(this.samples.length);for(let i=0;i<pcm.length;i++){const v=Math.max(-1,Math.min(1,this.samples[i]));pcm[i]=v*(v<0?32768:32767)}this.port.postMessage({pcm:pcm.buffer,endContextSeconds:(currentFrame+a.length)/sampleRate},[pcm.buffer]);this.samples=[]}}return true}}registerProcessor('capture',Capture)`],{type:'application/javascript'})))
+ await window.spike.start(document.querySelector('#scope').value)
+ source=ctx.createMediaStreamSource(stream);node=new AudioWorkletNode(ctx,'capture');node.port.onmessage=e=>{
+ const stamp=ctx.getOutputTimestamp();
+ const endPerf=stamp.contextTime>0?stamp.performanceTime+(e.data.endContextSeconds-stamp.contextTime)*1000:performance.now()+(e.data.endContextSeconds-ctx.currentTime)*1000;
+ window.spike.pcm(e.data.pcm,performance.timeOrigin+endPerf)
+ };source.connect(node);node.connect(ctx.destination)
+ stop.disabled=false;status.textContent='● RECORDING — speak into mic and play remote speech in Chrome. Stop saves separate WAVs.'
+ }catch(e){await closeMic();await window.spike.stop();start.disabled=false;status.textContent=String(e)}}
+stop.onclick=async()=>{stop.disabled=true;await closeMic();const result=await window.spike.stop();status.textContent='Saved: '+JSON.stringify(result);start.disabled=false}
+</script>

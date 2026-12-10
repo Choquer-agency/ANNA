@@ -275,17 +275,24 @@ export function createDarwinAdapter(): PlatformAdapter {
           if (!settled) {
             settled = true
             console.error('[fn-key] Helper did not become ready within 3s')
+            helper.kill()
+            if (fnHelperProcess === helper) fnHelperProcess = null
             resolve(false)
           }
         }, 3000)
 
-        fnHelperProcess = spawn(helperPath, [], {
+        const helper = spawn(helperPath, [], {
           stdio: ['ignore', 'pipe', 'pipe']
         })
 
-        fnHelperProcess.stdout?.setEncoding('utf-8')
-        fnHelperProcess.stdout?.on('data', (data: string) => {
-          const lines = data.trim().split('\n')
+        fnHelperProcess = helper
+        let pending = ''
+        helper.stdout?.setEncoding('utf-8')
+        helper.stdout?.on('data', (data: string) => {
+          if (fnHelperProcess !== helper) return
+          pending += data
+          const lines = pending.split('\n')
+          pending = lines.pop() ?? ''
           for (const line of lines) {
             if (line === 'fn_press') {
               fnOnPressCallback?.()
@@ -300,14 +307,14 @@ export function createDarwinAdapter(): PlatformAdapter {
           }
         })
 
-        fnHelperProcess.stderr?.setEncoding('utf-8')
-        fnHelperProcess.stderr?.on('data', (data: string) => {
+        helper.stderr?.setEncoding('utf-8')
+        helper.stderr?.on('data', (data: string) => {
           console.error('[fn-key] Helper error:', data.trim())
         })
 
-        fnHelperProcess.on('error', (err) => {
+        helper.on('error', (err) => {
           console.error('[fn-key] Failed to spawn helper:', err.message)
-          fnHelperProcess = null
+          if (fnHelperProcess === helper) fnHelperProcess = null
           if (!settled) {
             settled = true
             clearTimeout(timeout)
@@ -315,9 +322,9 @@ export function createDarwinAdapter(): PlatformAdapter {
           }
         })
 
-        fnHelperProcess.on('exit', (code) => {
+        helper.on('exit', (code) => {
           console.log('[fn-key] Helper exited with code:', code)
-          fnHelperProcess = null
+          if (fnHelperProcess === helper) fnHelperProcess = null
           if (!settled) {
             settled = true
             clearTimeout(timeout)

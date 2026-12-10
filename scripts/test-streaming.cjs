@@ -102,6 +102,7 @@ class FakeSocket extends EventEmitter {
 }
 const { deepgramProvider } = load('src/main/transcribe/providers/deepgram.ts', {
   ws: FakeSocket,
+  '../../copilot/live-deepgram': { openLiveDeepgram: async () => { throw new Error('Live meeting API not used by dictation tests') } },
   '../../db': { getSetting: () => undefined },
 })
 async function connect() {
@@ -119,6 +120,7 @@ test('Deepgram only sends paid dictionary hints with explicit opt-in, including 
     let batchUrl
     const { deepgramProvider: provider } = load('src/main/transcribe/providers/deepgram.ts', {
       ws: FakeSocket,
+  '../../copilot/live-deepgram': { openLiveDeepgram: async () => { throw new Error('Live meeting API not used by dictation tests') } },
       '../../db': { getSetting: () => setting },
       fetch: async (url) => {
         batchUrl = url

@@ -27,3 +27,6 @@ resources/fn-key-helper
 # Private agency usage reports
 /reports/anna-cost-comparison-*.csv
 .env*
+
+# Phase 0 generated native capture helper
+/resources/anna-audio-tap

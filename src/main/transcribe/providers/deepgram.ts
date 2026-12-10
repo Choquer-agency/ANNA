@@ -1,3 +1,4 @@
+import { openLiveDeepgram } from '../../copilot/live-deepgram'
 import WebSocket from 'ws'
 import { deepgramAuthorization, hasDeepgramAccess } from '../../speech-auth'
 import { getSetting } from '../../db'
@@ -201,4 +202,5 @@ export const deepgramProvider: STTProvider = {
   },
   transcribe: transcribeBatch,
   startStream: startDeepgramStream,
+  startLiveStream: opts => openLiveDeepgram({ ...opts, authorization: deepgramAuthorization }),
 }
