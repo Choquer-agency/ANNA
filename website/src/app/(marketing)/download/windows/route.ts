@@ -12,19 +12,13 @@ export async function GET() {
       {
         headers: {
           Accept: 'application/vnd.github+json',
-          ...(process.env.GITHUB_TOKEN && {
-            Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-          }),
         },
-        cache: 'no-store',
+        next: { revalidate: 300 },
       }
     )
 
     if (!res.ok) {
-      return NextResponse.json(
-        { error: 'Could not fetch release' },
-        { status: 502 }
-      )
+      return NextResponse.redirect(`https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`)
     }
 
     const release = await res.json()
@@ -42,25 +36,8 @@ export async function GET() {
       )
     }
 
-    // Get the download redirect URL
-    const assetRes = await fetch(exeAsset.url, {
-      headers: {
-        Accept: 'application/octet-stream',
-        ...(process.env.GITHUB_TOKEN && {
-          Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-        }),
-      },
-      redirect: 'manual',
-    })
-
-    const downloadUrl = assetRes.headers.get('location')
-
-    if (downloadUrl) {
-      return NextResponse.redirect(downloadUrl)
-    }
-
-    // Fallback: redirect to the release page
-    return NextResponse.redirect(release.html_url)
+    // ANNA releases are public; avoid private-asset API authorization and expiring URLs.
+    return NextResponse.redirect(exeAsset.browser_download_url || release.html_url)
   } catch {
     return NextResponse.redirect(
       `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`
