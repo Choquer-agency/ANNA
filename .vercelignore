@@ -4,6 +4,9 @@
 !website/**
 !convex
 !convex/**
+!src
+!src/shared
+!src/shared/**
 !package.json
 !package-lock.json
 website/node_modules/**
