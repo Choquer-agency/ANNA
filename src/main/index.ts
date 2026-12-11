@@ -48,16 +48,14 @@ if (is.dev) {
   config({ path: join(__dirname, '../../.env') })
 }
 import {
-  initDB, closeDB, getSessions, getSessionById, deleteSession, deleteAllSessions, toggleSessionFlag, getStats, getWeeklyStats, getWeeklyWordCount, setConvexWeeklyOffset,
+  initDB, closeDB, updateSession, getSessions, getSessionById, deleteSession, deleteAllSessions, toggleSessionFlag, getStats, getWeeklyStats, getWeeklyWordCount, setConvexWeeklyOffset,
   getDictionaryEntries, addDictionaryEntry, updateDictionaryEntry, deleteDictionaryEntry,
-  getSnippets, addSnippet, updateSnippet, deleteSnippet,
-  getStyleProfiles, addStyleProfile, updateStyleProfile, deleteStyleProfile,
-  getNotes, createNote, updateNote, deleteNote,
   getSetting, setSetting,
   getVocabularyPacks, setVocabularyPackEnabled, addVocabularyPack, updateVocabularyPack, deleteVocabularyPack
 } from './db'
 import { createAudioWindow, destroyAudioWindow } from './audio'
-import { warmNvidiaProvider } from './transcribe/providers/nvidia'
+import { pruneDictationAudio } from './audio-retention'
+import { canUseSessionAudio } from '../shared/audio-retention'
 import { registerHotkey, unregisterHotkeys, reregisterHotkey } from './hotkey'
 import { handleHotkeyToggle, setPipelineMainWindow, retrySession, cleanupStaleSessions } from './pipeline'
 import { createRecordingIndicatorWindow, destroyRecordingIndicator, sendHotkeyInfo } from './recordingIndicator'
@@ -65,7 +63,7 @@ import { shutdownLangfuse } from './langfuse'
 import { trackMainEvent, shutdownPostHog } from './analytics'
 import { getPlatform } from './platform'
 import { createTray, destroyTray } from './tray'
-import { initConvex, enableSync, disableSync, getConvexStatus, syncSession, runCatchUpSync, uploadFlaggedAudio, isSyncEnabled, registerUserInConvex, refreshClientAuth, ensureClient, fetchRegistrationProfile, updateProfileNameInConvex, updateProfileImageInConvex, fetchWordUsage, syncSettingToCloud, pullSettingsFromCloud } from './convex'
+import { initConvex, enableSync, disableSync, getConvexStatus, syncSession, runCatchUpSync, registerUserInConvex, refreshClientAuth, ensureClient, fetchRegistrationProfile, updateProfileNameInConvex, updateProfileImageInConvex, fetchWordUsage, syncSettingToCloud, pullSettingsFromCloud } from './convex'
 import { isAuthenticated as isAuthValid, isTokenExpired, storeAuthTokens, clearAuthTokens } from './auth'
 import { getSubscriptionStatus, startSubscriptionRefresh, refreshSubscription, loadCachedSubscription, onSubscriptionChange } from './subscription'
 import { seedBuiltinPacks } from './vocabulary'
@@ -394,15 +392,8 @@ app.whenReady().then(async () => {
   }
 
   initDB()
-  if (app.isPackaged && getSetting('secure_speech_migrated') !== 'true') {
-    const previousProvider = getSetting('stt_provider')
-    if (!previousProvider || ['auto', 'groq', 'openai', 'openai-gpt-transcribe', 'elevenlabs'].includes(previousProvider)) setSetting('stt_provider', 'deepgram')
-    setSetting('secure_speech_migrated', 'true')
-  }
-  if (['nvidia', 'nvidia-nemotron'].includes(getSetting('stt_provider') ?? '')) {
-    void warmNvidiaProvider(getSetting('stt_provider') === 'nvidia-nemotron' ? 'nemotron' : 'parakeet')
-      .catch(error => console.warn('[nvidia] Startup failed:', error))
-  }
+  // Deepgram is the transcription provider for all installations, including former model tests.
+  setSetting('stt_provider', 'deepgram')
   loadCachedSubscription() // Load subscription cache early so IPC handlers return correct value
 
   // Notify renderer when subscription status changes (e.g. after silent auth refresh)
@@ -459,6 +450,18 @@ app.whenReady().then(async () => {
   createAudioWindow()
   seedBuiltinPacks() // Load vocabulary packs into DB for Whisper/Gemini hints
   cleanupStaleSessions() // Mark any stale processing sessions as failed
+  const expireAudio = (): void => {
+    const result = pruneDictationAudio({
+      directory: join(app.getPath('userData'), 'audio'),
+      sessions: getSessions(),
+      clearAudioPath: id => updateSession(id, { audio_path: null })
+    })
+    if (result.removed || result.errors) console.log('[audio-retention]', result)
+  }
+  expireAudio()
+  const audioRetentionTimer = setInterval(expireAudio, 60 * 60 * 1000)
+  audioRetentionTimer.unref()
+  app.once('will-quit', () => clearInterval(audioRetentionTimer))
   createWindow() // Main window first — establishes app as regular foreground app
   createRecordingIndicatorWindow() // Floating pill created after main window
 
@@ -507,16 +510,6 @@ app.whenReady().then(async () => {
   ipcMain.handle('session:toggle-flag', async (_event, sessionId: string) => {
     const newFlagState = toggleSessionFlag(sessionId)
 
-    // If flagged and sync enabled, upload audio
-    if (newFlagState && isSyncEnabled()) {
-      const session = getSessionById(sessionId)
-      if (session?.audio_path && existsSync(session.audio_path)) {
-        uploadFlaggedAudio(sessionId, session.audio_path).catch((err) =>
-          console.error('[convex] Audio upload failed:', err)
-        )
-      }
-    }
-
     // Sync the updated flag state
     const session = getSessionById(sessionId)
     if (session) syncSession(session).catch(() => {})
@@ -535,29 +528,6 @@ app.whenReady().then(async () => {
       const userName = getSetting('user_name')
       const userEmail = getSetting('user_email')
       const appVersion = app.getVersion()
-
-      let audioStorageId: string | undefined
-
-      // Upload audio to Convex storage if available
-      if (session.audio_path && existsSync(session.audio_path)) {
-        try {
-          const convexClient = ensureClient()
-          const uploadUrl: string = await convexClient.mutation(
-            anyApi.sessions.generateUploadUrl,
-            {}
-          )
-          const audioBuffer = readFileSync(session.audio_path)
-          const response = await fetch(uploadUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'audio/wav' },
-            body: audioBuffer,
-          })
-          const result = (await response.json()) as { storageId: string }
-          audioStorageId = result.storageId
-        } catch (err) {
-          console.error('[feedback] Audio upload failed:', err)
-        }
-      }
 
       // Sync the flagged session (with reason) to Convex
       syncSession(session).catch(() => {})
@@ -578,7 +548,6 @@ app.whenReady().then(async () => {
         sessionDurationMs: session.duration_ms ?? undefined,
         rawTranscript: session.raw_transcript ?? undefined,
         processedTranscript: session.processed_transcript ?? undefined,
-        audioStorageId,
       })
 
       return { success: true }
@@ -592,7 +561,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('session:download-audio', async (_event, sessionId: string) => {
     const session = getSessionById(sessionId)
-    if (!session?.audio_path || !existsSync(session.audio_path)) {
+    if (!session || !canUseSessionAudio(session) || !session.audio_path || !existsSync(session.audio_path)) {
       return { success: false, error: 'Audio file not found on disk' }
     }
     try {
@@ -635,31 +604,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('vocab:update', (_e, id: string, data) => updateVocabularyPack(id, data))
   ipcMain.handle('vocab:delete', (_e, id: string) => deleteVocabularyPack(id))
 
-  // Snippets
-  ipcMain.handle('snippets:get-all', () => getSnippets())
-  ipcMain.handle('snippets:add', (_e, trigger: string, expansion: string) => addSnippet(trigger, expansion))
-  ipcMain.handle('snippets:update', (_e, id: string, trigger: string, expansion: string) => updateSnippet(id, trigger, expansion))
-  ipcMain.handle('snippets:delete', (_e, id: string) => deleteSnippet(id))
-
-  // Style Profiles
-  ipcMain.handle('styles:get-all', () => getStyleProfiles())
-  ipcMain.handle('styles:add', (_e, name: string, appPattern: string | null, promptAddendum: string, isDefault: boolean) => addStyleProfile(name, appPattern, promptAddendum, isDefault))
-  ipcMain.handle('styles:update', (_e, id: string, name: string, appPattern: string | null, promptAddendum: string, isDefault: boolean) => updateStyleProfile(id, name, appPattern, promptAddendum, isDefault))
-  ipcMain.handle('styles:delete', (_e, id: string) => deleteStyleProfile(id))
-
-  // Notes
-  ipcMain.handle('notes:get-all', () => getNotes())
-  ipcMain.handle('notes:create', () => createNote())
-  ipcMain.handle('notes:update', (_e, id: string, data: { title?: string; content?: string }) => updateNote(id, data))
-  ipcMain.handle('notes:delete', (_e, id: string) => deleteNote(id))
-
   // Settings
   let captureMonitorCleanup: (() => void) | null = null
   ipcMain.handle('settings:get', (_e, key: string) => getSetting(key))
   ipcMain.handle('settings:set', async (_e, key: string, value: string) => {
-    if (key === 'stt_provider' && ['nvidia', 'nvidia-nemotron'].includes(value)) {
-      await warmNvidiaProvider(value === 'nvidia-nemotron' ? 'nemotron' : 'parakeet')
-    }
+    if (key === 'stt_provider') value = 'deepgram'
     setSetting(key, value)
     syncSettingToCloud(key, value)
     if (key === 'hotkey') {

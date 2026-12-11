@@ -173,3 +173,27 @@ test('Deepgram does not accept an unfinalized trailing phrase', async () => {
   socket.emit('close', 1000)
   await assert.rejects(result, /without a complete/)
 })
+
+function loadDictationRouting(deepgram) {
+  const other = { isAvailable: () => true, transcribe: () => { throw new Error('Unexpected alternate provider') } }
+  return load('src/main/transcribe.ts', {
+    './transcribe/providers/deepgram': { deepgramProvider: deepgram },
+    './transcribe/providers/groq': { groqProvider: other },
+    './transcribe/providers/openai': { openaiProvider: other },
+    './transcribe/providers/openai-gpt-transcribe': { openaiGPTTranscribeProvider: other },
+    './transcribe/providers/nvidia': { nvidiaProvider: other, nemotronProvider: other },
+    './transcribe/providers/local': { localProvider: other },
+    './transcribe/providers/elevenlabs': { elevenlabsProvider: other },
+  })
+}
+test('dictation uses Deepgram for streaming and batch when other providers are available', async () => {
+  const provider = { isAvailable: () => true, label: 'deepgram', capabilities: { keyterms: true }, transcribe: async () => 'Deepgram transcript' }
+  const routing = loadDictationRouting(provider)
+  assert.equal(routing.resolveStreamingProvider(), provider)
+  assert.equal(await routing.transcribe(Buffer.from('audio')), 'Deepgram transcript')
+})
+test('unavailable Deepgram reports an actionable error without switching providers', async () => {
+  const routing = loadDictationRouting({ isAvailable: () => false })
+  assert.equal(routing.resolveStreamingProvider(), null)
+  await assert.rejects(routing.transcribe(Buffer.from('audio')), /Deepgram is unavailable/)
+})

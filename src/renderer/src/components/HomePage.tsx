@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { Search, AlertTriangle, X } from 'lucide-react'
 import type { Session, Stats } from '../types'
 import { StatsBar } from './StatsBar'
-import { PromoCard } from './PromoCard'
 import { SessionList } from './SessionList'
 import { UsageBar } from './UsageBar'
 import { track } from '../lib/analytics'
@@ -19,7 +18,6 @@ interface HomePageProps {
   onDownload: (id: string) => void
   onDelete: (id: string) => void
   onFlag: (id: string) => void
-  onNavigateToStyle: () => void
 }
 
 export function HomePage({
@@ -32,8 +30,7 @@ export function HomePage({
   onRetry,
   onDownload,
   onDelete,
-  onFlag,
-  onNavigateToStyle
+  onFlag
 }: HomePageProps): React.JSX.Element {
   const [searchQuery, setSearchQuery] = useState('')
   const [hotkey, setHotkey] = useState('Ctrl+Space')
@@ -41,31 +38,6 @@ export function HomePage({
   const [bannerDismissed, setBannerDismissed] = useState(false)
   const [weeklyStats, setWeeklyStats] = useState<WeeklyStats | null>(null)
   const [isFreeUser, setIsFreeUser] = useState(false)
-  const [testProvider, setTestProvider] = useState<string | null>(null)
-  const [switchingModel, setSwitchingModel] = useState(false)
-  const [testError, setTestError] = useState('')
-
-  useEffect(() => {
-    void window.annaAPI.getSetting('stt_test_panel').then(async enabled => {
-      if (enabled === 'true') {
-        setTestProvider((await window.annaAPI.getSetting('stt_provider')) ?? 'auto')
-      }
-    })
-  }, [])
-
-  const switchTestModel = async (provider: string): Promise<void> => {
-    setSwitchingModel(true)
-    setTestError('')
-    try {
-      await window.annaAPI.setSetting('stt_provider', provider)
-      setTestProvider(provider)
-    } catch {
-      setTestError('Could not switch models. Please try again.')
-    } finally {
-      setSwitchingModel(false)
-    }
-  }
-
   // Load weekly usage for free users
   useEffect(() => {
     const fetchSub = (): void => {
@@ -119,30 +91,6 @@ export function HomePage({
 
   return (
     <>
-      {testProvider !== null && (
-        <div className="mb-4 p-4 rounded-xl border border-primary/20 bg-primary/5">
-          <p className="text-sm font-semibold text-ink mb-3">Dictation model test</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {[
-              { id: 'deepgram', name: 'Deepgram Nova-3', description: 'Test 1 · transcribes while you speak' },
-              { id: 'openai-gpt-transcribe', name: 'OpenAI GPT-Transcribe', description: 'Test 2 · transcribes after you stop' },
-              { id: 'groq', name: 'Groq Whisper Large V3 Turbo', description: 'Test 3 · transcribes after you stop' },
-              { id: 'nvidia', name: 'NVIDIA Parakeet v3', description: 'Test 4 · runs locally after you stop' },
-              { id: 'nvidia-nemotron', name: 'NVIDIA Nemotron 3.5', description: 'Test 5 · runs locally while you speak' }
-            ].map(model => (
-              <button key={model.id} type="button"
-                disabled={switchingModel || pipelineStatus !== 'idle'}
-                aria-pressed={testProvider === model.id}
-                onClick={() => void switchTestModel(model.id)}
-                className={`text-left p-3 rounded-lg border disabled:opacity-60 ${testProvider === model.id ? 'border-primary bg-white' : 'border-primary/10'}`}>
-                <span className="block text-sm font-semibold text-ink">{model.name}{testProvider === model.id ? ' · Active' : ''}</span>
-                <span className="block text-xs text-ink-muted mt-1">{model.description}</span>
-              </button>
-            ))}
-          </div>
-          {testError && <p className="text-xs text-ink-muted mt-2" role="alert">{testError}</p>}
-        </div>
-      )}
       {/* Pipeline status indicator */}
       {pipelineStatus !== 'idle' && (
         <div className="flex items-center gap-2 mb-4">
@@ -195,11 +143,6 @@ export function HomePage({
           periodResetsAt={weeklyStats.periodResetsAt}
         />
       )}
-
-      {/* Promo Card */}
-      <div className="mb-4">
-        <PromoCard onStartNow={onNavigateToStyle} />
-      </div>
 
       {/* Search */}
       <div className="flex justify-end mb-4">

@@ -2,7 +2,6 @@ import { ConvexHttpClient } from 'convex/browser'
 import { anyApi } from 'convex/server'
 import { getSetting, setSetting, getUnsyncedSessions, markSynced, getUnsyncedCorrections, markCorrectionSynced } from './db'
 import { applyApprovedCorrections } from './vocabulary'
-import { readFileSync } from 'fs'
 import { getRecordingState } from './audio'
 import { hostname } from 'os'
 import type { Session } from '../shared/types'
@@ -191,40 +190,6 @@ export async function pullApprovedCorrections(): Promise<void> {
     }
   } catch (err) {
     console.error('[convex] Failed to pull approved corrections:', err)
-  }
-}
-
-export async function uploadFlaggedAudio(
-  localSessionId: string,
-  audioPath: string
-): Promise<void> {
-  if (!client) return
-
-  try {
-    const userId = getEffectiveUserId()
-
-    // Step 1: Get upload URL from Convex
-    const uploadUrl: string = await client.mutation(api.sessions.generateUploadUrl, {})
-
-    // Step 2: Upload the file via HTTP POST
-    const audioBuffer = readFileSync(audioPath)
-    const response = await fetch(uploadUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'audio/wav' },
-      body: audioBuffer,
-    })
-    const { storageId } = (await response.json()) as { storageId: string }
-
-    // Step 3: Link the storage ID to the session
-    await client.mutation(api.sessions.attachAudio, {
-      userId,
-      localId: localSessionId,
-      storageId,
-    })
-
-    console.log('[convex] Uploaded flagged audio for session:', localSessionId)
-  } catch (err) {
-    console.error('[convex] Audio upload failed:', err)
   }
 }
 

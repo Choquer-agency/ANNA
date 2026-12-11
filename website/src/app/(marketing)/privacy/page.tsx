@@ -39,7 +39,7 @@ export default function PrivacyPage() {
               When you use Anna to dictate, the following data is generated:
             </p>
             <ul>
-              <li><strong>Audio recordings:</strong> Your voice audio is recorded and processed entirely on your local device using on-device speech recognition (Whisper). Audio files are stored locally on your Mac and are never uploaded to our servers unless you explicitly submit feedback on a session (see Section 2E).</li>
+              <li><strong>Audio recordings:</strong> Voice audio is sent to Deepgram for speech recognition. Dictation audio is stored temporarily on your device and automatically deleted after three days while Anna is running, or on the next launch. Routine cloud sync and feedback submissions send transcript text without audio. Meeting recordings are stored separately.</li>
               <li><strong>Transcripts:</strong> The raw text transcript produced by on-device speech recognition is sent to a third-party AI service (Anthropic Claude) for formatting, punctuation, and cleanup. The processed transcript is returned and stored locally on your device.</li>
               <li><strong>Application context:</strong> We collect the name, bundle identifier, and window title of the application that was active when you dictated. This information is used to tailor formatting and is included in AI processing requests.</li>
               <li><strong>Session metadata:</strong> Duration, word count, timestamps, and status of each dictation session.</li>
@@ -60,7 +60,7 @@ export default function PrivacyPage() {
 
             <h3>E. Feedback Submissions</h3>
             <p>
-              If you flag a dictation session through the in-app feedback feature, the transcript text (and optionally the audio file) for that session may be sent to our team via email for review. This is initiated only by your explicit action.
+              If you flag a dictation session through the in-app feedback feature, the transcript text and session details may be sent to our team via email for review. Audio is not included in new submissions. This is initiated only by your explicit action.
             </p>
 
             <h3>F. Website Data</h3>
@@ -130,7 +130,7 @@ export default function PrivacyPage() {
 
             <h2>5. Data Storage &amp; Security</h2>
             <p>
-              <strong>Local storage:</strong> Dictation sessions, settings, custom dictionary entries, snippets, and style profiles are stored locally on your Mac in an SQLite database and associated audio files within the Anna application support folder.
+              <strong>Local storage:</strong> Dictation sessions, settings, custom dictionary entries are stored locally on your Mac in an SQLite database and associated audio files within the Anna application support folder.
             </p>
             <p>
               <strong>Cloud storage:</strong> If you enable cloud sync, session data is stored on Convex&apos;s servers. Account information (name, email, authentication credentials) is stored on Convex regardless of sync settings, as it is required for account functionality.
@@ -154,7 +154,7 @@ export default function PrivacyPage() {
 
             <h2>7. Data Retention</h2>
             <p>
-              <strong>Local data</strong> is retained on your device until you delete it or uninstall the app. <strong>Cloud-synced data</strong> is retained as long as your account is active and cloud sync is enabled. If you disable cloud sync, we stop uploading new data but previously synced data remains until you request its deletion. <strong>Account data</strong> is retained as long as your account exists. We may retain certain information as required by law or for legitimate business purposes (such as fraud prevention or dispute resolution).
+              <strong>Dictation audio</strong> expires after three days; cleanup runs at launch and hourly while Anna is open. Previously uploaded dictation audio is also cleaned up after three days. <strong>Saved transcripts and other local data</strong> remain until you delete them. Meeting recordings are kept separately. <strong>Cloud-synced data</strong> is retained as long as your account is active and cloud sync is enabled. If you disable cloud sync, we stop uploading new data but previously synced data remains until you request its deletion. <strong>Account data</strong> is retained as long as your account exists. We may retain certain information as required by law or for legitimate business purposes (such as fraud prevention or dispute resolution).
             </p>
 
             <h2>8. Children&apos;s Privacy</h2>

@@ -1,4 +1,4 @@
-import { app, clipboard, ipcMain } from 'electron'
+import { app, clipboard } from 'electron'
 import { syncSession } from './convex'
 import { join } from 'path'
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statfsSync } from 'fs'
@@ -6,8 +6,9 @@ import { getPlatform } from './platform'
 import { startRecording, stopRecording, getRecordingState, getRecordingDuration, setPcmChunkConsumer } from './audio'
 import { resolveStreamingProvider } from './transcribe'
 import { saveDictationAudio } from './dictation-storage'
+import { canUseSessionAudio } from '../shared/audio-retention'
 import { StreamingCapture } from './transcribe/streaming-capture'
-import { createSession, updateSession, getSessionById, getSnippets, getDictionaryEntries, getStyleProfileForApp, getSetting, setSetting, getSessions, getStats, getWeeklyStats } from './db'
+import { createSession, updateSession, getSessionById, getDictionaryEntries, getSetting, setSetting, getSessions, getStats, getWeeklyStats } from './db'
 import { isMeetingRecording } from './meetings'
 import { syncWordCount } from './convex'
 import { transcribe } from './transcribe'
@@ -69,17 +70,6 @@ function quickClean(transcript: string): string {
   if (!s) return s
   s = s[0].toUpperCase() + s.slice(1)
   return s
-}
-
-function expandSnippets(text: string): string {
-  const snippets = getSnippets()
-  if (snippets.length === 0) return text
-  let result = text
-  for (const s of snippets) {
-    const pattern = new RegExp(`\\b${escapeRegex(s.trigger)}\\b`, 'gi')
-    result = result.replace(pattern, s.expansion)
-  }
-  return result
 }
 
 function applyDictionaryReplacements(text: string): string {
@@ -182,18 +172,6 @@ function sendError(error: string): void {
   mainWindowRef?.webContents.send('pipeline:error', { error })
 }
 
-function getCurrentPage(): Promise<string> {
-  return new Promise((resolve) => {
-    if (!mainWindowRef) { resolve(''); return }
-    const timeout = setTimeout(() => resolve(''), 500)
-    ipcMain.once('app:current-page-response', (_event, page: string) => {
-      clearTimeout(timeout)
-      resolve(page)
-    })
-    mainWindowRef.webContents.send('app:get-current-page')
-  })
-}
-
 let repositionInterval: ReturnType<typeof setInterval> | null = null
 let selectionPollInterval: ReturnType<typeof setInterval> | null = null
 let collectedSelections: string[] = []
@@ -225,13 +203,12 @@ const PROCESSING_TIMEOUT_MS = 180_000
 // "Taking longer" notice threshold
 const SLOW_PROCESSING_MS = 15_000
 
-
 export async function retrySession(sessionId: string, customPrompt?: string): Promise<void> {
   trackMainEvent('dictation_retried')
   const session = getSessionById(sessionId)
   if (!session) throw new Error('Session not found')
-  if (!session.audio_path || !existsSync(session.audio_path)) {
-    throw new Error('Audio file not found')
+  if (!canUseSessionAudio(session) || !session.audio_path || !existsSync(session.audio_path)) {
+    throw new Error('Audio has expired or is unavailable. Your saved transcript is still available.')
   }
 
   const wavBuffer = readFileSync(session.audio_path)
@@ -265,8 +242,6 @@ export async function retrySession(sessionId: string, customPrompt?: string): Pr
       return
     }
 
-    const expanded = expandSnippets(rawTranscript)
-    const styleProfile = getStyleProfileForApp(session.app_name ?? null, session.app_bundle_id ?? null)
     const claudeVocabHint = buildClaudeVocabularyHint(vocabTerms)
 
     // Build dictionary hint for Claude — filter against this transcript to shrink the prompt.
@@ -279,10 +254,10 @@ export async function retrySession(sessionId: string, customPrompt?: string): Pr
     const recentContext = getRecentContext()
 
     sendStatus('processing', { sessionId })
-    const processed = await processTranscript(expanded, {
+    const processed = await processTranscript(rawTranscript, {
       appName: session.app_name ?? undefined,
       windowTitle: session.window_title ?? undefined
-    }, styleProfile?.prompt_addendum, trace, customPrompt, language, claudeVocabHint || undefined, recentContext.length > 0 ? recentContext : undefined, dictHint)
+    }, trace, customPrompt, language, claudeVocabHint || undefined, recentContext.length > 0 ? recentContext : undefined, dictHint)
 
     const vocabCorrected = applyVocabularyCorrections(processed, vocabTerms)
     const final = applyDictionaryReplacements(vocabCorrected)
@@ -553,7 +528,6 @@ async function runPipeline(
 
       // Run DB reads and context prep in parallel with transcription — all needed for Claude step.
       const prepPromise = Promise.resolve().then(() => ({
-        styleProfile: getStyleProfileForApp(activeWin?.appName ?? null, activeWin?.appId ?? null),
         dictEntries: getDictionaryEntries(),
         claudeVocabHint: buildClaudeVocabularyHint(vocabTerms),
         recentContext: getRecentContext()
@@ -595,45 +569,34 @@ async function runPipeline(
       }
 
       let final: string
-      let currentPage = ''
 
       let processMs = 0
 
       if (mode === 'command') {
-        // Command mode: send to Claude as a task, skip snippets/dictionary
+        // Command mode: send to Claude as a task, skip dictionary replacements
         sendStatus('processing', { sessionId: session.id, mode: 'command' })
         updateSession(session.id, { status: 'processing' })
         console.time('[pipeline] processCommand')
         const tProcess = performance.now()
-        const currentPagePromise = mainWindowRef?.isFocused() ? getCurrentPage() : Promise.resolve('')
-        const [commandResult, page] = await Promise.all([
-          processCommand(commandText, activeWin, clipboardContext, trace, language),
-          currentPagePromise
-        ])
+        const commandResult = await processCommand(commandText, activeWin, clipboardContext, trace, language)
         final = commandResult
-        currentPage = page
         processMs = performance.now() - tProcess
         console.timeEnd('[pipeline] processCommand')
         trace?.update({ output: final })
       } else {
         // Dictation mode: existing flow
-        console.time('[pipeline] snippets+style')
-        const expanded = expandSnippets(rawTranscript)
-        const { styleProfile, dictEntries, claudeVocabHint, recentContext } = prep
-        console.timeEnd('[pipeline] snippets+style')
+        const { dictEntries, claudeVocabHint, recentContext } = prep
 
         // Fast path: short clean utterances skip the LLM entirely.
         // Saves ~500ms-1s on the most common dictation case (a few words).
-        const skipClaude = shouldSkipClaude(expanded)
+        const skipClaude = shouldSkipClaude(rawTranscript)
         let processed: string
-        let page = ''
 
         if (skipClaude) {
           console.log('[pipeline] Fast path: skipping Claude for short utterance')
-          processed = quickClean(expanded)
+          processed = quickClean(rawTranscript)
           processMs = 0
           trace?.update({ metadata: { fastPath: true, mode: 'dictation' } })
-          page = mainWindowRef?.isFocused() ? await getCurrentPage() : ''
           sendStatus('processing', { sessionId: session.id, fastPath: true })
           updateSession(session.id, { status: 'processing' })
         } else {
@@ -648,30 +611,22 @@ async function runPipeline(
 
           console.time('[pipeline] processTranscript')
           const tProcess = performance.now()
-          const currentPagePromise = mainWindowRef?.isFocused() ? getCurrentPage() : Promise.resolve('')
-          const [claudeOut, claudePage] = await Promise.all([
-            processTranscript(
-              expanded,
-              activeWin,
-              styleProfile?.prompt_addendum,
-              trace,
-              undefined,
-              language,
-              claudeVocabHint || undefined,
-              recentContext.length > 0 ? recentContext : undefined,
-              dictHint,
-              (_delta, accumulated) => sendLiveText(accumulated, 'cleaned')
-            ),
-            currentPagePromise
-          ])
+          const claudeOut = await processTranscript(
+            rawTranscript,
+            activeWin,
+            trace,
+            undefined,
+            language,
+            claudeVocabHint || undefined,
+            recentContext.length > 0 ? recentContext : undefined,
+            dictHint,
+            (_delta, accumulated) => sendLiveText(accumulated, 'cleaned')
+          )
           processed = claudeOut
-          page = claudePage
           processMs = performance.now() - tProcess
           console.timeEnd('[pipeline] processTranscript')
           console.log(`[pipeline] CLAUDE: ${processed}`)
         }
-
-        currentPage = page
 
         console.time('[pipeline] dictionaryReplace')
         const vocabCorrected = applyVocabularyCorrections(processed, vocabTerms)
@@ -703,16 +658,11 @@ async function runPipeline(
       hideRecordingIndicator()
 
       console.time('[pipeline] injectText')
-      if (currentPage === 'notes' && mainWindowRef?.isFocused()) {
-        mainWindowRef.webContents.send('dictation:append-to-note', final)
-      } else {
-        const autoPaste = getSetting('auto_paste')
-        if (autoPaste !== 'false') {
-          const currentWin = await getPlatform().getActiveWindow()
-          await getPlatform().injectText(final, currentWin?.appId)
-          // Schedule background re-read to detect user corrections
-          scheduleCorrection(session.id, final, currentWin?.appId ?? '', activeWin?.appName)
-        }
+      const autoPaste = getSetting('auto_paste')
+      if (autoPaste !== 'false') {
+        const currentWin = await getPlatform().getActiveWindow()
+        await getPlatform().injectText(final, currentWin?.appId)
+        scheduleCorrection(session.id, final, currentWin?.appId ?? '', activeWin?.appName)
       }
       console.timeEnd('[pipeline] injectText')
 

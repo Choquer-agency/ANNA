@@ -74,7 +74,7 @@ function sanitizeOutput(output: string, rawTranscript: string): SanitizeResult {
 const PREFILL = 'Here is the cleaned text:'
 
 // Stable system prompt — unchanged across calls so Anthropic prompt cache can reuse it.
-// Everything per-session (app, language, vocab, dict, context, style, custom prompt) goes in the volatile suffix below.
+// Everything per-session (app, language, vocab, dict, context, custom prompt) goes in the volatile suffix below.
 const STABLE_SYSTEM_PROMPT = `You are a voice dictation post-processor. Clean up raw speech-to-text inside <transcript> tags into polished written text.
 
 RULES:
@@ -115,7 +115,6 @@ RULES:
 export async function processTranscript(
   rawTranscript: string,
   appContext: { appName?: string; windowTitle?: string } | null,
-  styleAddendum?: string,
   trace?: ReturnType<Langfuse['trace']>,
   customPrompt?: string,
   language?: string,
@@ -145,7 +144,7 @@ export async function processTranscript(
 
   // Volatile per-session suffix. Kept after the cached system prefix.
   const volatileSystem = `TARGET: ${appContextStr}
-${languageSection}${vocabularyHint ? vocabularyHint + '\n' : ''}${dictionarySection}${contextSection}${styleAddendum ? `\nSTYLE: ${styleAddendum}` : ''}${customPrompt ? `\nONE-TIME INSTRUCTION: ${customPrompt}` : ''}`
+${languageSection}${vocabularyHint ? vocabularyHint + '\n' : ''}${dictionarySection}${contextSection}${customPrompt ? `\nONE-TIME INSTRUCTION: ${customPrompt}` : ''}`
 
   const userMessage = `<transcript>${rawTranscript}</transcript>`
 

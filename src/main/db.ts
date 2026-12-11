@@ -2,7 +2,8 @@ import Database from 'better-sqlite3'
 import { app } from 'electron'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
-import type { Session, Setting, Stats, WeeklyStats, DictionaryEntry, Snippet, StyleProfile, Note, VocabularyPack, VocabularyTerm } from '../shared/types'
+import type { Session, Setting, Stats, WeeklyStats, DictionaryEntry, VocabularyPack, VocabularyTerm } from '../shared/types'
+import { retireLegacyFeatures } from './retire-legacy-features'
 import { PLANS } from '../shared/pricing'
 
 let db: Database.Database
@@ -29,14 +30,6 @@ export function initDB(): void {
       error TEXT
     );
 
-    CREATE TABLE IF NOT EXISTS snippets (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL,
-      text TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      FOREIGN KEY (session_id) REFERENCES sessions(id)
-    );
-
     CREATE TABLE IF NOT EXISTS dictionary (
       id TEXT PRIMARY KEY,
       phrase TEXT NOT NULL,
@@ -56,42 +49,6 @@ export function initDB(): void {
 
 function runMigrations(): void {
   const version = getSchemaVersion()
-
-  if (version < 2) {
-    db.exec(`
-      DROP TABLE IF EXISTS snippets;
-
-      CREATE TABLE snippets_v2 (
-        id TEXT PRIMARY KEY,
-        trigger_text TEXT NOT NULL UNIQUE,
-        expansion TEXT NOT NULL,
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS style_profiles (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        app_pattern TEXT,
-        prompt_addendum TEXT NOT NULL DEFAULT '',
-        is_default INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL DEFAULT (datetime('now'))
-      );
-    `)
-    setSchemaVersion(2)
-  }
-
-  if (version < 3) {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS notes (
-        id TEXT PRIMARY KEY,
-        title TEXT NOT NULL DEFAULT 'Untitled',
-        content TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-      );
-    `)
-    setSchemaVersion(3)
-  }
 
   if (version < 4) {
     db.exec(`ALTER TABLE sessions ADD COLUMN flagged INTEGER NOT NULL DEFAULT 0`)
@@ -158,6 +115,10 @@ function runMigrations(): void {
       )
     `)
     setSchemaVersion(9)
+  }
+  if (version < 10) {
+    retireLegacyFeatures(db, app.getPath('userData'))
+    setSchemaVersion(10)
   }
 }
 
@@ -359,108 +320,6 @@ export function updateDictionaryEntry(id: string, phrase: string, replacement: s
 
 export function deleteDictionaryEntry(id: string): void {
   db.prepare('DELETE FROM dictionary WHERE id = ?').run(id)
-}
-
-// --- Snippets ---
-
-export function getSnippets(): Snippet[] {
-  const rows = db.prepare('SELECT id, trigger_text as trigger, expansion, created_at FROM snippets_v2 ORDER BY created_at DESC').all()
-  return rows as Snippet[]
-}
-
-export function addSnippet(trigger: string, expansion: string): Snippet {
-  const id = randomUUID()
-  db.prepare('INSERT INTO snippets_v2 (id, trigger_text, expansion) VALUES (?, ?, ?)').run(id, trigger, expansion)
-  const row = db.prepare('SELECT id, trigger_text as trigger, expansion, created_at FROM snippets_v2 WHERE id = ?').get(id)
-  return row as Snippet
-}
-
-export function updateSnippet(id: string, trigger: string, expansion: string): void {
-  db.prepare('UPDATE snippets_v2 SET trigger_text = ?, expansion = ? WHERE id = ?').run(trigger, expansion, id)
-}
-
-export function deleteSnippet(id: string): void {
-  db.prepare('DELETE FROM snippets_v2 WHERE id = ?').run(id)
-}
-
-// --- Style Profiles ---
-
-export function getStyleProfiles(): StyleProfile[] {
-  const rows = db.prepare('SELECT * FROM style_profiles ORDER BY created_at DESC').all() as Array<Record<string, unknown>>
-  return rows.map((r) => ({ ...r, is_default: Boolean(r.is_default) })) as StyleProfile[]
-}
-
-export function addStyleProfile(name: string, appPattern: string | null, promptAddendum: string, isDefault: boolean): StyleProfile {
-  const id = randomUUID()
-  if (isDefault) {
-    db.prepare('UPDATE style_profiles SET is_default = 0').run()
-  }
-  db.prepare('INSERT INTO style_profiles (id, name, app_pattern, prompt_addendum, is_default) VALUES (?, ?, ?, ?, ?)').run(id, name, appPattern, promptAddendum, isDefault ? 1 : 0)
-  const row = db.prepare('SELECT * FROM style_profiles WHERE id = ?').get(id) as Record<string, unknown>
-  return { ...row, is_default: Boolean(row.is_default) } as StyleProfile
-}
-
-export function updateStyleProfile(id: string, name: string, appPattern: string | null, promptAddendum: string, isDefault: boolean): void {
-  if (isDefault) {
-    db.prepare('UPDATE style_profiles SET is_default = 0').run()
-  }
-  db.prepare('UPDATE style_profiles SET name = ?, app_pattern = ?, prompt_addendum = ?, is_default = ? WHERE id = ?').run(name, appPattern, promptAddendum, isDefault ? 1 : 0, id)
-}
-
-export function deleteStyleProfile(id: string): void {
-  db.prepare('DELETE FROM style_profiles WHERE id = ?').run(id)
-}
-
-export function getStyleProfileForApp(appName: string | null, bundleId: string | null): StyleProfile | null {
-  if (appName || bundleId) {
-    const allProfiles = db.prepare('SELECT * FROM style_profiles WHERE app_pattern IS NOT NULL ORDER BY created_at ASC').all() as Array<Record<string, unknown>>
-    for (const row of allProfiles) {
-      const pattern = (row.app_pattern as string).toLowerCase()
-      if (
-        (appName && appName.toLowerCase().includes(pattern)) ||
-        (bundleId && bundleId.toLowerCase().includes(pattern))
-      ) {
-        return { ...row, is_default: Boolean(row.is_default) } as StyleProfile
-      }
-    }
-  }
-  // Fall back to default profile
-  const defaultRow = db.prepare('SELECT * FROM style_profiles WHERE is_default = 1 LIMIT 1').get() as Record<string, unknown> | undefined
-  if (defaultRow) {
-    return { ...defaultRow, is_default: Boolean(defaultRow.is_default) } as StyleProfile
-  }
-  return null
-}
-
-// --- Notes ---
-
-export function getNotes(): Note[] {
-  return db.prepare('SELECT * FROM notes ORDER BY updated_at DESC').all() as Note[]
-}
-
-export function getNoteById(id: string): Note | undefined {
-  return db.prepare('SELECT * FROM notes WHERE id = ?').get(id) as Note | undefined
-}
-
-export function createNote(): Note {
-  const id = randomUUID()
-  db.prepare('INSERT INTO notes (id) VALUES (?)').run(id)
-  return db.prepare('SELECT * FROM notes WHERE id = ?').get(id) as Note
-}
-
-const NOTE_UPDATABLE_FIELDS = new Set(['title', 'content', 'updated_at'])
-
-export function updateNote(id: string, data: { title?: string; content?: string }): void {
-  const fields = Object.entries(data).filter(([k, v]) => v !== undefined && NOTE_UPDATABLE_FIELDS.has(k))
-  if (fields.length === 0) return
-  fields.push(['updated_at', new Date().toISOString().replace('T', ' ').slice(0, 19)])
-  const setClause = fields.map(([k]) => `${k} = ?`).join(', ')
-  const values = fields.map(([, v]) => v)
-  db.prepare(`UPDATE notes SET ${setClause} WHERE id = ?`).run(...values, id)
-}
-
-export function deleteNote(id: string): void {
-  db.prepare('DELETE FROM notes WHERE id = ?').run(id)
 }
 
 // --- Vocabulary Packs ---

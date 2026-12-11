@@ -54,7 +54,6 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
     features: [
       '2,000 words per week',
       'Basic AI formatting',
-      '1 style profile',
       'macOS app',
       '90+ languages supported',
       'Local on-device processing',
@@ -76,7 +75,6 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
     features: [
       'Unlimited words',
       'Advanced AI formatting',
-      'Unlimited style profiles',
       'Custom dictionary',
       'Priority support',
       'Early access to new features',
@@ -126,7 +124,6 @@ export const TEAM_TIER = {
   features: [
     'Everything in Pro',
     'Team management dashboard',
-    'Shared style profiles',
     'Usage analytics',
     'SSO integration',
     'Dedicated support',

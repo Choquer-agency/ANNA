@@ -31,35 +31,11 @@ export interface WeeklyStats {
   periodResetsAt: string
 }
 
-export interface Snippet {
-  id: string
-  trigger: string
-  expansion: string
-  created_at: string
-}
-
 export interface DictionaryEntry {
   id: string
   phrase: string
   replacement: string
   created_at: string
-}
-
-export interface StyleProfile {
-  id: string
-  name: string
-  app_pattern: string | null
-  prompt_addendum: string
-  is_default: boolean
-  created_at: string
-}
-
-export interface Note {
-  id: string
-  title: string
-  content: string
-  created_at: string
-  updated_at: string
 }
 
 export interface Setting {

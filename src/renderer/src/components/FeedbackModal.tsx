@@ -51,7 +51,7 @@ export function FeedbackModal({ sessionId, onClose }: FeedbackModalProps): React
         ) : (
           <>
             <p className="text-sm text-ink-muted mb-3">
-              Describe the issue or share your thoughts. Session data and audio will be included automatically.
+              Describe the issue or share your thoughts. Session details and transcript text will be included automatically. Audio is not uploaded.
             </p>
 
             <textarea

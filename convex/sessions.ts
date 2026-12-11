@@ -1,4 +1,6 @@
-import { mutation, query } from './_generated/server'
+import { mutation, query, internalMutation } from './_generated/server'
+import { internal } from './_generated/api'
+import { isAudioExpired } from '../src/shared/audio-retention'
 import { v } from 'convex/values'
 import { getAuthUserId } from '@convex-dev/auth/server'
 
@@ -87,10 +89,25 @@ export const attachAudio = mutation({
       )
       .first()
 
-    if (session) {
-      await ctx.db.patch(session._id, {
-        audioStorageId: args.storageId,
-      })
+    if (session && !isAudioExpired(session.createdAt)) {
+      await ctx.db.patch(session._id, { audioStorageId: args.storageId })
+    } else {
+      await ctx.storage.delete(args.storageId)
     }
+  },
+})
+
+// Retire audio uploaded by older app versions; never remove transcript records.
+export const pruneExpiredAudio = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.query('sessions').paginate({ cursor: args.cursor ?? null, numItems: 100 })
+    for (const session of page.page) {
+      if (session.audioStorageId && isAudioExpired(session.createdAt)) {
+        await ctx.storage.delete(session.audioStorageId)
+        await ctx.db.patch(session._id, { audioStorageId: undefined })
+      }
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.sessions.pruneExpiredAudio, { cursor: page.continueCursor })
   },
 })

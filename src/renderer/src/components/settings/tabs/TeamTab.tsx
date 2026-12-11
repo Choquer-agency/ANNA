@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Users, BookOpen, BarChart3, MessageSquare, Shield, Library, Sparkles, CheckCircle } from 'lucide-react'
+import { Users, BookOpen, BarChart3, Shield, Library, Sparkles, CheckCircle } from 'lucide-react'
 import { SettingsCard } from '../SettingsCard'
 
 type View = 'explainer' | 'form' | 'success'
@@ -163,7 +163,6 @@ export function TeamTab(): React.JSX.Element {
               { icon: BarChart3, text: 'Activity digests — daily and weekly team summaries' },
               { icon: Sparkles, text: 'Dictation coaching — quality trends and tips per member' },
               { icon: BookOpen, text: 'Shared dictionary — company terminology synced to everyone' },
-              { icon: MessageSquare, text: 'Shared styles — consistent brand voice across the org' },
               { icon: Shield, text: 'Admin review — coach and QA team dictations' },
               { icon: Library, text: 'Vocabulary packs — domain-specific terms at the org level' },
               { icon: Users, text: 'Cross-app summaries — daily recaps of team communication' },

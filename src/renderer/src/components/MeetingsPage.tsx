@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, Square, Play, Users } from 'lucide-react'
-import type { Meeting, MeetingProvider, MeetingResult } from '../../../shared/meetings'
+import { Mic, Square, Users, Check, Copy, Loader2 } from 'lucide-react'
+import { MeetingTranscript } from './MeetingTranscript'
+import type { Meeting, MeetingResult } from '../../../shared/meetings'
 
-const providers: Array<{ id: MeetingProvider; name: string; detail: string }> = [
-  { id: 'deepgram', name: 'Deepgram', detail: 'Nova-3 · speaker diarization' },
-  { id: 'openai', name: 'OpenAI', detail: 'GPT-4o Transcribe Diarize' },
-  { id: 'nvidia', name: 'NVIDIA', detail: 'Nemotron 3.5 + Nemotron 3 Diarization · local' }
-]
 const time = (seconds: number): string => {
   const total = Math.floor(seconds)
   return `${Math.floor(total / 3600) ? `${Math.floor(total / 3600)}:` : ''}${String(Math.floor(total / 60) % 60).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
@@ -27,8 +23,10 @@ export function MeetingsPage({ visible }: { visible: boolean }): React.JSX.Eleme
   const [level, setLevel] = useState(0)
   const [micName, setMicName] = useState('')
   const [processing, setProcessing] = useState<string | null>(null)
-  const [view, setView] = useState<MeetingProvider>('deepgram')
   const [error, setError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const copiedTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (copiedTimeout.current) clearTimeout(copiedTimeout.current) }, [])
   const stream = useRef<MediaStream | null>(null)
   const context = useRef<AudioContext | null>(null)
   const recorder = useRef<MediaRecorder | null>(null)
@@ -37,6 +35,7 @@ export function MeetingsPage({ visible }: { visible: boolean }): React.JSX.Eleme
   const writeError = useRef('')
   const startedAt = useRef(0)
   const recordingId = useRef<string | null>(null)
+  const finishing = useRef(false)
   const startFromMenu = useRef<() => void>(() => {})
   startFromMenu.current = () => {
     if (!recording && !starting && !stopping && !processing) void start()
@@ -47,7 +46,7 @@ export function MeetingsPage({ visible }: { visible: boolean }): React.JSX.Eleme
     return () => window.removeEventListener('anna:start-meeting', listener)
   }, [])
   const selected = meetings.find(m => m.id === selectedId)
-  const result = selected?.results[view]
+  const result = selected?.results.deepgram
 
   function update(meeting: Meeting): void {
     setMeetings(previous => [meeting, ...previous.filter(m => m.id !== meeting.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
@@ -107,13 +106,21 @@ export function MeetingsPage({ visible }: { visible: boolean }): React.JSX.Eleme
     try { await openMic(); setChecking(true) } catch (e) { closeMic(); setError(String(e)) }
   }
   async function finish(): Promise<void> {
+    if (!recordingId.current || finishing.current) return
+    finishing.current = true
     setStopping(true)
+    let saved: Meeting | null = null
     try {
       await pending.current
-      if (recordingId.current) update(await window.annaAPI.finishMeeting(recordingId.current))
+      if (recordingId.current) {
+        saved = await window.annaAPI.finishMeeting(recordingId.current)
+        update(saved)
+      }
       if (writeError.current) setError(`Audio saving failed: ${writeError.current}. Review the saved recording before processing.`)
     } catch (e) { setError(String(e)) }
     finally { recordingId.current = null; recorder.current = null; setRecording(false); setStopping(false); closeMic() }
+    // Capture is saved and the microphone released before background transcription starts.
+    if (saved && !writeError.current) await process(saved.id)
   }
   async function start(): Promise<void> {
     setStarting(true); setError('')
@@ -124,6 +131,7 @@ export function MeetingsPage({ visible }: { visible: boolean }): React.JSX.Eleme
       const capture = new MediaRecorder(stream.current!, { mimeType, audioBitsPerSecond: 64_000 })
       const meeting = await window.annaAPI.startMeeting(title)
       recordingId.current = meeting.id
+      finishing.current = false
       update(meeting); setSelectedId(meeting.id)
       pending.current = Promise.resolve(); writeError.current = ''
       startedAt.current = performance.now(); setElapsed(0)
@@ -151,37 +159,45 @@ export function MeetingsPage({ visible }: { visible: boolean }): React.JSX.Eleme
       recordingId.current = null; closeMic(); setError(String(e))
     } finally { setStarting(false) }
   }
-  async function process(provider: MeetingProvider, id = selectedId): Promise<void> {
+  async function process(id = selectedId): Promise<void> {
     if (!id) return
-    setProcessing(provider); setError('')
-    try { update(await window.annaAPI.processMeeting(id, provider)); setView(provider) }
-    catch (e) { setError(String(e)) }
+    setProcessing(id); setError('')
+    try { update(await window.annaAPI.processMeeting(id, 'deepgram')) }
+    catch (e) { setError(`Transcription failed. Your recording is saved; use Retry transcription to try again. ${String(e)}`) }
     finally { setProcessing(null) }
-  }
-  async function compare(): Promise<void> {
-    if (!selectedId) return
-    const errors: string[] = []
-    setError('')
-    for (const provider of providers) {
-      setProcessing(provider.id)
-      try { update(await window.annaAPI.processMeeting(selectedId, provider.id)) }
-      catch (e) { errors.push(`${provider.name}: ${e}`) }
-    }
-    setProcessing(null); setError(errors.join('\n'))
   }
   async function edit(next: MeetingResult): Promise<void> {
     if (!selected) return
-    update({ ...selected, results: { ...selected.results, [view]: next } })
-    try { await window.annaAPI.editMeeting(selected.id, view, next) } catch (e) { setError(String(e)) }
+    update({ ...selected, results: { ...selected.results, deepgram: next } })
+    try { await window.annaAPI.editMeeting(selected.id, 'deepgram', next) } catch (e) { setError(String(e)) }
   }
+  async function copyTranscript(): Promise<void> {
+    if (!result) return
+    if (copiedTimeout.current) clearTimeout(copiedTimeout.current)
+    setCopied(false)
+    try {
+      await navigator.clipboard.writeText(result.segments.map(s => `[${time(s.start)}] ${result.names[s.speaker] ?? s.speaker}: ${s.text}`).join('\n\n'))
+      setCopied(true)
+      copiedTimeout.current = setTimeout(() => setCopied(false), 2500)
+    } catch (e) { setError(`Could not copy transcript: ${String(e)}`) }
+  }
+  useEffect(() => {
+    setCopied(false)
+    if (copiedTimeout.current) clearTimeout(copiedTimeout.current)
+  }, [selectedId])
   function seek(start: number): void {
     const player = document.getElementById('meeting-audio') as HTMLAudioElement | null
     if (player) { player.currentTime = start; void player.play().catch(e => setError(String(e))) }
   }
   return (
     <div style={{ display: visible ? undefined : 'none' }} className="max-w-5xl mx-auto space-y-6">
-      <div><h1 className="text-3xl font-bold text-ink">Meetings <span className="text-xs align-middle text-primary bg-primary-soft px-2 py-1 rounded-full">TEST</span></h1>
-        <p className="text-ink-muted mt-2">Record once. Compare all three models on the same conversation, then name the speakers.</p></div>
+      <div role="status" aria-live="polite" aria-atomic="true" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-[calc(100vw-2rem)]">
+        {copied && <div className="toast-enter flex items-center gap-2 rounded-full bg-success-bg border border-success-border text-success-text px-5 py-3 shadow-float text-sm font-semibold">
+          <Check size={18} aria-hidden="true" />Transcript copied
+        </div>}
+      </div>
+      <div><h1 className="text-3xl font-bold text-ink">Meetings</h1>
+        <p className="text-ink-muted mt-2">Record your meeting. Your transcript is prepared automatically—name the speakers, then copy it.</p></div>
       {error && <div role="alert" className="p-4 rounded-xl border border-red-300 bg-red-50 text-red-700 text-sm whitespace-pre-wrap">{error}</div>}
       <section className="rounded-2xl border border-border p-5 space-y-4">
         <div className="flex items-center justify-between"><h2 className="font-bold">Room recording</h2><span className="text-sm text-ink-muted">No time limit · saved continuously on this Mac</span></div>
@@ -203,26 +219,20 @@ export function MeetingsPage({ visible }: { visible: boolean }): React.JSX.Eleme
         </select>
         {selected && selected.status !== 'recording' && <>
           <audio id="meeting-audio" key={selected.id + Object.keys(selected.results).length} controls preload="metadata" className="w-full" src={`anna-meeting://${selected.id}/audio`} />
-          <div className="grid grid-cols-3 gap-3">{providers.map(p => {
-            const saved = selected.results[p.id]
-            return <div key={p.id} className={`rounded-xl border p-4 space-y-3 ${view === p.id ? 'border-primary bg-primary-soft' : 'border-border'}`}>
-              <div><h3 className="font-bold">{p.name}</h3><p className="text-xs text-ink-muted mt-1">{p.detail}</p></div>
-              {saved && <p className="text-sm">{(saved.elapsedMs / 1000).toFixed(1)}s processing · {Object.keys(saved.names).length} speaker labels</p>}
-              <button className={button} disabled={!!processing || recording} onClick={() => void process(p.id)}>{processing === p.id ? 'Processing…' : saved ? 'Run again' : 'Test this model'}</button>
-              {saved && <button className="block text-sm text-primary font-semibold" disabled={!!processing} onClick={() => setView(p.id)}>View transcript</button>}
+          <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface-raised p-4 shadow-sm">
+            <div className="min-w-0">
+              <h2 className="font-bold text-ink">{processing === selected.id ? 'Preparing your transcript' : result ? 'Your transcript is ready' : 'Recording saved'}</h2>
+              <p className="text-sm text-ink-muted mt-1">{processing === selected.id ? 'You can keep using Anna while transcription runs in the background.' : result ? `${Object.keys(result.names).length} speakers · ${result.segments.length} passages` : 'Transcribe this recording to identify speakers and copy the conversation.'}</p>
             </div>
-          })}</div>
-          <button className="text-primary font-semibold text-sm" disabled={!!processing || recording} onClick={() => void compare()}>{processing ? `Processing ${providers.find(p => p.id === processing)?.name}…` : 'Compare all three on this recording'}</button>
+            {processing === selected.id ? <Loader2 size={20} className="animate-spin text-primary" aria-label="Transcribing meeting" /> : result ? <button className={`inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm transition-colors ${copied ? 'bg-success-bg border border-success-border text-success-text' : 'bg-primary text-white hover:brightness-95'}`} onClick={() => void copyTranscript()}>
+              {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}{copied ? 'Copied!' : 'Copy transcript'}
+            </button> : <button className={button} disabled={!!processing} onClick={() => void process()}>{error ? 'Retry transcription' : 'Transcribe recording'}</button>}
+          </div>
           {result && <div className="space-y-4">
             {result.warning && <p className="p-3 bg-primary-soft rounded-xl text-sm">{result.warning}</p>}
-            <div className="flex flex-wrap gap-3 items-end"><Users size={18} />{Object.entries(result.names).map(([speaker, name], index) => <label key={speaker} className="text-xs text-ink-muted">Speaker {index + 1}<input aria-label={`Name for ${speaker}`} key={`${view}-${speaker}-${name}`} defaultValue={name} disabled={!!processing} className="block p-2 mt-1 rounded-lg border border-border bg-surface-raised text-sm text-ink" onBlur={e => { if (e.target.value.trim() && e.target.value !== name) void edit({ ...result, names: { ...result.names, [speaker]: e.target.value.trim() } }) }} /></label>)}</div>
-            <p className="text-xs text-ink-muted">Renaming a speaker updates every passage. Use the passage dropdown to fix a wrong assignment. Give duplicate labels the same name to combine them in the copied transcript.</p>
-            <button className="text-sm text-primary font-semibold" onClick={() => void navigator.clipboard.writeText(result.segments.map(s => `[${time(s.start)}] ${result.names[s.speaker] ?? s.speaker}: ${s.text}`).join('\n\n')).catch(e => setError(String(e)))}>Copy transcript</button>
-            {result.segments.map((segment, index) => <div key={`${view}-${index}`} className="border border-border rounded-xl p-4 flex gap-4">
-              <button aria-label={`Play from ${time(segment.start)}`} className="text-primary text-sm self-start whitespace-nowrap" onClick={() => seek(segment.start)}><Play size={12} className="inline mr-1" />{time(segment.start)}</button>
-              <div className="flex-1 min-w-0"><select aria-label={`Speaker for passage ${index + 1}`} className="text-sm font-bold bg-transparent mb-2" value={segment.speaker} disabled={!!processing} onChange={e => void edit({ ...result, segments: result.segments.map((s, i) => i === index ? { ...s, speaker: e.target.value } : s) })}>{Object.entries(result.names).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
-                <textarea aria-label={`Passage ${index + 1}`} key={`${view}-${index}-${segment.text}`} defaultValue={segment.text} rows={2} disabled={!!processing} className="w-full resize-y bg-transparent text-sm leading-relaxed" onBlur={e => { if (e.target.value !== segment.text) void edit({ ...result, segments: result.segments.map((s, i) => i === index ? { ...s, text: e.target.value } : s) }) }} /></div>
-            </div>)}
+            <div className="rounded-xl border border-border p-4 space-y-3"><div className="flex items-center gap-2 text-sm font-semibold"><Users size={16} />Who’s speaking?</div><div className="flex flex-wrap gap-3 items-end">{Object.entries(result.names).map(([speaker, name], index) => <label key={speaker} className="text-xs text-ink-muted">Speaker {index + 1}<input aria-label={`Name for ${speaker}`} key={`${selected.id}-${speaker}-${name}`} defaultValue={name} disabled={!!processing} className="block w-40 p-2 mt-1 rounded-lg border border-border bg-surface-raised text-sm text-ink" onBlur={e => { if (e.target.value.trim() && e.target.value !== name) void edit({ ...result, names: { ...result.names, [speaker]: e.target.value.trim() } }) }} /></label>)}</div>
+            <p className="text-xs text-ink-muted">Renaming a speaker updates every passage. Use the passage dropdown to fix a wrong assignment. Give duplicate labels the same name to combine them in the copied transcript.</p></div>
+            <MeetingTranscript key={selected.id} result={result} disabled={!!processing} onSeek={seek} onEdit={next => { void edit(next) }} />
           </div>}
         </>}
       </section>}

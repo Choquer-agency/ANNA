@@ -56,7 +56,7 @@ export function HelpPage(): React.JSX.Element {
           <div className="flex items-start gap-3">
             <span className="flex items-center justify-center w-6 h-6 rounded-full bg-primary text-white text-xs font-bold shrink-0">2</span>
             <p className="text-sm text-ink-secondary">
-              <strong>Transcribe & Process</strong> — Press the hotkey again to stop. ANNA transcribes your speech and refines it using AI, applying your style profiles, dictionary, and snippets.
+              <strong>Transcribe & Process</strong> — Press the hotkey again to stop. ANNA transcribes your speech and refines it using AI, using your dictionary and vocabulary.
             </p>
           </div>
           <div className="flex items-start gap-3">
@@ -76,9 +76,6 @@ export function HelpPage(): React.JSX.Element {
         </h2>
         <ul className="space-y-2 text-sm text-ink-secondary">
           <li><strong>Dictionary</strong> — Teach ANNA how to spell names, acronyms, and technical terms.</li>
-          <li><strong>Snippets</strong> — Define trigger words that expand into longer text automatically.</li>
-          <li><strong>Style Profiles</strong> — Customize how ANNA formats text per app (casual for Messages, formal for Email).</li>
-          <li><strong>Notes</strong> — Dictate directly into ANNA's built-in notes when the Notes page is focused.</li>
         </ul>
       </section>
 

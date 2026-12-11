@@ -8,9 +8,6 @@ import type { Page } from './components/Sidebar'
 import { HomePage } from './components/HomePage'
 import { MeetingsPage } from './components/MeetingsPage'
 import { DictionaryPage } from './components/DictionaryPage'
-import { SnippetsPage } from './components/SnippetsPage'
-import { StylePage } from './components/StylePage'
-import { NotesPage } from './components/NotesPage'
 import { SettingsPage } from './components/settings/SettingsPage'
 import { HelpPage } from './components/HelpPage'
 import { ToastContainer } from './components/Toast'
@@ -26,7 +23,6 @@ function App(): React.JSX.Element {
   const [currentPage, setCurrentPage] = useState<Page>('home')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [feedbackSessionId, setFeedbackSessionId] = useState<string | null>(null)
-  const [dictationText, setDictationText] = useState<string | null>(null)
   useTheme()
   useEffect(() => window.annaAPI.onAppNavigate(data => {
     if (data.page === 'meetings') {
@@ -109,12 +105,6 @@ function App(): React.JSX.Element {
     deleteAllSessions
   } = useAnna()
 
-  // Respond to pipeline asking for current page
-  useEffect(() => {
-    window.annaAPI.onGetCurrentPage(() => currentPage)
-    return () => { window.annaAPI.removeGetCurrentPageListener() }
-  }, [currentPage])
-
   // Paywall state
   const [paywallData, setPaywallData] = useState<{
     wordCount: number
@@ -185,33 +175,10 @@ function App(): React.JSX.Element {
     }
   }, [])
 
-  // Listen for dictation text to append to notes
-  useEffect(() => {
-    window.annaAPI.onDictationToNote((text: string) => {
-      setDictationText(text)
-    })
-    return () => { window.annaAPI.removeDictationToNoteListener() }
-  }, [])
-
-  const handleDictationConsumed = useCallback(() => {
-    setDictationText(null)
-  }, [])
-
   function renderPage(): React.JSX.Element {
     switch (currentPage) {
       case 'dictionary':
         return <DictionaryPage />
-      case 'snippets':
-        return <SnippetsPage />
-      case 'style':
-        return <StylePage />
-      case 'notes':
-        return (
-          <NotesPage
-            onDictationText={dictationText}
-            onDictationConsumed={handleDictationConsumed}
-          />
-        )
       case 'help':
         return <HelpPage />
       default:
@@ -227,7 +194,6 @@ function App(): React.JSX.Element {
             onDownload={downloadAudio}
             onDelete={deleteSession}
             onFlag={setFeedbackSessionId}
-            onNavigateToStyle={() => setCurrentPage('style')}
           />
         )
     }

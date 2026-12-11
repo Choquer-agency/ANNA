@@ -38,24 +38,6 @@ contextBridge.exposeInMainWorld('annaAPI', {
   updateVocabularyPack: (id: string, data: unknown): Promise<void> => ipcRenderer.invoke('vocab:update', id, data),
   deleteVocabularyPack: (id: string): Promise<void> => ipcRenderer.invoke('vocab:delete', id),
 
-  // Snippets
-  getSnippets: (): Promise<unknown[]> => ipcRenderer.invoke('snippets:get-all'),
-  addSnippet: (trigger: string, expansion: string): Promise<unknown> => ipcRenderer.invoke('snippets:add', trigger, expansion),
-  updateSnippet: (id: string, trigger: string, expansion: string): Promise<void> => ipcRenderer.invoke('snippets:update', id, trigger, expansion),
-  deleteSnippet: (id: string): Promise<void> => ipcRenderer.invoke('snippets:delete', id),
-
-  // Notes
-  getNotes: (): Promise<unknown[]> => ipcRenderer.invoke('notes:get-all'),
-  createNote: (): Promise<unknown> => ipcRenderer.invoke('notes:create'),
-  updateNote: (id: string, data: { title?: string; content?: string }): Promise<void> => ipcRenderer.invoke('notes:update', id, data),
-  deleteNote: (id: string): Promise<void> => ipcRenderer.invoke('notes:delete', id),
-
-  // Style Profiles
-  getStyleProfiles: (): Promise<unknown[]> => ipcRenderer.invoke('styles:get-all'),
-  addStyleProfile: (name: string, appPattern: string | null, promptAddendum: string, isDefault: boolean): Promise<unknown> => ipcRenderer.invoke('styles:add', name, appPattern, promptAddendum, isDefault),
-  updateStyleProfile: (id: string, name: string, appPattern: string | null, promptAddendum: string, isDefault: boolean): Promise<void> => ipcRenderer.invoke('styles:update', id, name, appPattern, promptAddendum, isDefault),
-  deleteStyleProfile: (id: string): Promise<void> => ipcRenderer.invoke('styles:delete', id),
-
   // User registration (onboarding)
   registerUser: (data: { name: string; email: string; consentedAt: string }): Promise<void> =>
     ipcRenderer.invoke('user:register', data),
@@ -160,25 +142,6 @@ contextBridge.exposeInMainWorld('annaAPI', {
     ipcRenderer.removeAllListeners('paywall:limit-reached-next')
   },
 
-  // Page query + dictation to note
-  onGetCurrentPage: (callback: () => string): void => {
-    ipcRenderer.removeAllListeners('app:get-current-page')
-    ipcRenderer.on('app:get-current-page', (event) => {
-      const page = callback()
-      event.sender.send('app:current-page-response', page)
-    })
-  },
-  removeGetCurrentPageListener: (): void => {
-    ipcRenderer.removeAllListeners('app:get-current-page')
-  },
-  onDictationToNote: (callback: (text: string) => void): void => {
-    ipcRenderer.removeAllListeners('dictation:append-to-note')
-    ipcRenderer.on('dictation:append-to-note', (_event, text: string) => callback(text))
-  },
-  removeDictationToNoteListener: (): void => {
-    ipcRenderer.removeAllListeners('dictation:append-to-note')
-  },
-
   // Local STT model management
   listLocalModels: (): Promise<Array<{ key: string; label: string; downloaded: boolean }>> =>
     ipcRenderer.invoke('transcribe:list-local-models'),
@@ -249,8 +212,6 @@ contextBridge.exposeInMainWorld('annaAPI', {
     ipcRenderer.removeAllListeners('pipeline:status')
     ipcRenderer.removeAllListeners('pipeline:complete')
     ipcRenderer.removeAllListeners('pipeline:error')
-    ipcRenderer.removeAllListeners('app:get-current-page')
-    ipcRenderer.removeAllListeners('dictation:append-to-note')
     ipcRenderer.removeAllListeners('update:downloaded')
     ipcRenderer.removeAllListeners('update:checking')
     ipcRenderer.removeAllListeners('update:available')

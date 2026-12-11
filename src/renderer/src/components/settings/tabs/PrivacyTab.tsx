@@ -79,6 +79,14 @@ export function PrivacyTab(): React.JSX.Element {
         </SettingsRow>
       </SettingsCard>
 
+      <SettingsCard title="Audio retention">
+        <p className="text-sm text-ink-secondary leading-relaxed">
+          Dictation audio is automatically deleted after three days. Saved transcripts stay in your
+          history and sync to your account when cloud sync is available. Download audio and Retry
+          Transcript are available only during those three days. Meeting recordings are kept separately.
+        </p>
+      </SettingsCard>
+
       {/* "Your Data" section hidden for internal testing — cloud sync always on, privacy mode always off */}
 
       {/* Consent Dialog — kept for when Your Data section is re-enabled */}
@@ -88,7 +96,7 @@ export function PrivacyTab(): React.JSX.Element {
             <h3 className="text-lg font-medium text-ink mb-2">Enable Cloud Sync</h3>
             <p className="text-sm text-ink-secondary mb-4">
               ANNA will sync your dictation transcripts (text only, not audio) to a secure cloud server.
-              Audio files are only uploaded when you explicitly flag a session.
+              Dictation audio is deleted from this device after three days. Feedback includes text only.
             </p>
             <p className="text-sm text-ink-secondary mb-6">
               Your data is encrypted in transit and at rest. You can disable sync at any time.

@@ -74,7 +74,7 @@ export function UpgradeContent({ onDone }: { onDone?: () => void }): React.JSX.E
 
       {/* Features */}
       <ul className="space-y-2 mb-4">
-        {['Unlimited words', 'Advanced AI formatting', 'Unlimited style profiles', 'Custom dictionary'].map((f) => (
+        {['Unlimited words', 'Advanced AI formatting', 'Custom dictionary'].map((f) => (
           <li key={f} className="flex items-center gap-2 text-sm text-ink-secondary">
             <Check size={14} className="text-primary shrink-0" />
             {f}

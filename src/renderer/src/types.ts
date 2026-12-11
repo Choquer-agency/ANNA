@@ -1,7 +1,7 @@
-import type { Session, Stats, WeeklyStats, DictionaryEntry, Snippet, StyleProfile, Note } from '../../shared/types'
+import type { Session, Stats, WeeklyStats, DictionaryEntry } from '../../shared/types'
 import type { Meeting, MeetingProvider, MeetingResult } from '../../shared/meetings'
 
-export type { Session, Stats, WeeklyStats, DictionaryEntry, Snippet, StyleProfile, Note }
+export type { Session, Stats, WeeklyStats, DictionaryEntry }
 
 export interface PipelineStatus {
   status: string
@@ -41,12 +41,6 @@ declare global {
       updateDictionaryEntry: (id: string, phrase: string, replacement: string) => Promise<void>
       deleteDictionaryEntry: (id: string) => Promise<void>
 
-      // Snippets
-      getSnippets: () => Promise<Snippet[]>
-      addSnippet: (trigger: string, expansion: string) => Promise<Snippet>
-      updateSnippet: (id: string, trigger: string, expansion: string) => Promise<void>
-      deleteSnippet: (id: string) => Promise<void>
-
       // Settings
       getSetting: (key: string) => Promise<string | undefined>
       setSetting: (key: string, value: string) => Promise<void>
@@ -58,18 +52,6 @@ declare global {
       onLocalModelDownloadProgress: (
         cb: (data: { modelKey: string; percent: number; downloaded: number; total: number }) => void
       ) => () => void
-
-      // Notes
-      getNotes: () => Promise<Note[]>
-      createNote: () => Promise<Note>
-      updateNote: (id: string, data: { title?: string; content?: string }) => Promise<void>
-      deleteNote: (id: string) => Promise<void>
-
-      // Style Profiles
-      getStyleProfiles: () => Promise<StyleProfile[]>
-      addStyleProfile: (name: string, appPattern: string | null, promptAddendum: string, isDefault: boolean) => Promise<StyleProfile>
-      updateStyleProfile: (id: string, name: string, appPattern: string | null, promptAddendum: string, isDefault: boolean) => Promise<void>
-      deleteStyleProfile: (id: string) => Promise<void>
 
       // User registration (onboarding)
       registerUser: (data: { name: string; email: string; consentedAt: string }) => Promise<void>
@@ -115,12 +97,6 @@ declare global {
       }>
       enableConvexSync: () => Promise<void>
       disableConvexSync: () => Promise<void>
-
-      // Page query + dictation to note
-      onGetCurrentPage: (cb: () => string) => void
-      removeGetCurrentPageListener: () => void
-      onDictationToNote: (cb: (text: string) => void) => void
-      removeDictationToNoteListener: () => void
 
       // Subscription / Paywall
       getSubscriptionStatus: () => Promise<{

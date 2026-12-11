@@ -9,4 +9,6 @@ crons.interval(
   internal.adminHealth.calculateHealthScores
 )
 
+crons.interval('expire dictation audio', { hours: 1 }, internal.sessions.pruneExpiredAudio, {})
+
 export default crons

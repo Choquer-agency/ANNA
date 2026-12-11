@@ -1,7 +1,6 @@
 import {
   Mic,
   Sparkles,
-  Palette,
   Globe,
   Shield,
   BookOpen,
@@ -26,12 +25,6 @@ export const features: Feature[] = [
     title: 'Smart Formatting',
     description:
       'Automatically adds punctuation, capitalization, and paragraph breaks. Your text comes out polished.',
-  },
-  {
-    icon: Palette,
-    title: 'Style Profiles',
-    description:
-      'Create custom voice profiles for emails, code comments, notes, or any writing style you need.',
   },
   {
     icon: Globe,
@@ -129,14 +122,6 @@ export const testimonials: Testimonial[] = [
   },
   {
     quote:
-      "I have RSI and Anna has been a lifesaver. The style profiles let me switch between casual Slack messages and formal reports effortlessly.",
-    author: 'Emily Nakamura',
-    role: 'UX Researcher',
-    avatar: '/images/avatars/emily.jpg',
-    type: 'text',
-  },
-  {
-    quote:
       'I can just speak without having to type anything — English, Spanish, any language. It\u0027s so cool!',
     author: 'Andres A.',
     role: 'Marketing Specialist',
@@ -175,14 +160,6 @@ export const testimonials: Testimonial[] = [
     author: 'Lena Kowalski',
     role: 'Freelance Writer',
     avatar: '/images/avatars/lena.jpg',
-    type: 'text',
-  },
-  {
-    quote:
-      'Style profiles are genius. I have one for Slack, one for email, one for Notion docs. It just gets my tone right every time.',
-    author: 'Daniel Okonkwo',
-    role: 'Engineering Manager',
-    avatar: '/images/avatars/daniel.jpg',
     type: 'text',
   },
   {
@@ -308,7 +285,7 @@ export const faqs: FAQ[] = [
   {
     question: 'Do I need an internet connection?',
     answer:
-      'Anna uses a local AI model for transcription, so basic dictation works offline. AI formatting and style profiles require an internet connection for the best results.',
+      'Anna uses a local AI model for transcription, so basic dictation works offline. AI formatting requires an internet connection for the best results.',
   },
   {
     question: 'What\'s the difference between monthly and annual billing?',

@@ -48,7 +48,7 @@ export default function TermsPage() {
 
             <h2>4. Your Content</h2>
             <p>
-              <strong>You retain ownership of your content.</strong> All text, transcripts, audio recordings, custom dictionaries, snippets, style profiles, and other content you create or provide through the Services (&ldquo;Your Content&rdquo;) remains yours. Anna does not claim ownership over Your Content.
+              <strong>You retain ownership of your content.</strong> All text, transcripts, audio recordings, custom dictionaries and other content you create or provide through the Services (&ldquo;Your Content&rdquo;) remains yours. Anna does not claim ownership over Your Content.
             </p>
             <p>
               To provide the Services, you grant us a limited, worldwide, non-exclusive, royalty-free license to access, process, transmit, and store Your Content solely for the purposes of operating, maintaining, and improving the Services. This includes sending transcript text to third-party AI services for formatting and processing.

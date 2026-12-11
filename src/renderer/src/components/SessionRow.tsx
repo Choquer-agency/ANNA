@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Copy, MessageSquare, MoreVertical, RotateCcw, Download, Trash2, Loader2 } from 'lucide-react'
 import type { Session } from '../types'
+import { canUseSessionAudio } from '../../../shared/audio-retention'
 
 const HOLD_DURATION = 1500
 
@@ -98,6 +99,7 @@ export function SessionRow({
   const menuRef = useRef<HTMLDivElement>(null)
 
   const transcript = session.processed_transcript || session.raw_transcript
+  const hasAudio = canUseSessionAudio(session)
   const isFailed = session.status === 'failed'
   const isProcessing =
     isRetrying ||
@@ -200,7 +202,7 @@ export function SessionRow({
             {/* Dropdown menu */}
             {menuOpen && (
               <div className="absolute right-0 top-full mt-1 bg-surface-raised border border-border rounded-xl shadow-float p-1.5 w-48 z-50">
-                {(session.status === 'completed' || session.status === 'failed') && (
+                {hasAudio && (session.status === 'completed' || session.status === 'failed') && (
                   <button
                     onClick={() => {
                       onRetry(session.id)
@@ -212,7 +214,7 @@ export function SessionRow({
                     Retry Transcript
                   </button>
                 )}
-                {session.audio_path && (
+                {hasAudio && (
                   <button
                     onClick={() => {
                       onDownload(session.id)
