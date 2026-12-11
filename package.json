@@ -1,6 +1,6 @@
 {
   "name": "anna",
-  "version": "1.0.50",
+  "version": "1.0.51",
   "description": "ANNA - AI Voice Dictation",
   "main": "./out/main/index.js",
   "author": "Bryce Choquer",
@@ -33,7 +33,8 @@
     "spike:copilot": "npm run spike:copilot:build && env -u ELECTRON_RUN_AS_NODE electron out/copilot-spike",
     "test:copilot": "node --test scripts/test-copilot.cjs",
     "test:storage": "node --test scripts/test-dictation-storage.cjs scripts/test-audio-retention.cjs",
-    "test:retirement": "node scripts/test-feature-retirement.cjs"
+    "test:retirement": "node scripts/test-feature-retirement.cjs",
+    "test:auth": "node --test scripts/test-auth-recovery.cjs"
   },
   "build": {
     "appId": "com.anna.dictation",

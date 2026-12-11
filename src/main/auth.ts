@@ -1,6 +1,9 @@
 import { getSetting, setSetting } from './db'
 import { ConvexHttpClient } from 'convex/browser'
+import { shell } from 'electron'
+import { createAuthRecovery } from './auth-recovery'
 
+const tokenListeners = new Set<() => void>()
 const TOKEN_KEY = 'auth_token'
 const REFRESH_TOKEN_KEY = 'auth_refresh_token'
 
@@ -17,12 +20,14 @@ export function storeAuthTokens(token: string, refreshToken?: string): void {
   if (refreshToken) {
     setSetting(REFRESH_TOKEN_KEY, refreshToken)
   }
+  for (const listener of tokenListeners) listener()
   console.log('[auth] Tokens stored')
 }
 
 export function clearAuthTokens(): void {
   setSetting(TOKEN_KEY, '')
   setSetting(REFRESH_TOKEN_KEY, '')
+  for (const listener of tokenListeners) listener()
   console.log('[auth] Tokens cleared')
 }
 
@@ -38,7 +43,7 @@ export function isTokenExpired(): boolean {
   try {
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString())
     // Consider expired if within 5 minutes of expiry
-    return payload.exp * 1000 < Date.now() + 5 * 60 * 1000
+    return !Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now() + 5 * 60 * 1000
   } catch {
     return true
   }
@@ -48,6 +53,8 @@ export function applyAuthToClient(client: ConvexHttpClient): void {
   const token = getStoredToken()
   if (token) {
     client.setAuth(token)
+  } else {
+    client.clearAuth()
   }
 }
 
@@ -96,3 +103,16 @@ export function getEffectiveUserId(): string {
   }
   return legacy!
 }
+
+const recovery = createAuthRecovery({
+  getToken: getStoredToken,
+  isExpired: isTokenExpired,
+  onTokenChanged: listener => {
+    tokenListeners.add(listener)
+    return () => { tokenListeners.delete(listener) }
+  },
+  openSignIn: () => shell.openExternal(`${process.env.WEBSITE_URL || 'https://annatype.io'}/silent-auth`)
+})
+
+export const ensureFreshAuthentication = recovery.ensureFresh
+export const withFreshAuthentication = recovery.withFreshAuth

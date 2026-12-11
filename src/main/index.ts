@@ -64,7 +64,7 @@ import { trackMainEvent, shutdownPostHog } from './analytics'
 import { getPlatform } from './platform'
 import { createTray, destroyTray } from './tray'
 import { initConvex, enableSync, disableSync, getConvexStatus, syncSession, runCatchUpSync, registerUserInConvex, refreshClientAuth, ensureClient, fetchRegistrationProfile, updateProfileNameInConvex, updateProfileImageInConvex, fetchWordUsage, syncSettingToCloud, pullSettingsFromCloud } from './convex'
-import { isAuthenticated as isAuthValid, isTokenExpired, storeAuthTokens, clearAuthTokens } from './auth'
+import { isAuthenticated as isAuthValid, isTokenExpired, ensureFreshAuthentication, storeAuthTokens, clearAuthTokens } from './auth'
 import { getSubscriptionStatus, startSubscriptionRefresh, refreshSubscription, loadCachedSubscription, onSubscriptionChange } from './subscription'
 import { seedBuiltinPacks } from './vocabulary'
 import { registerLocalModelIpc } from './transcribe/providers/local'
@@ -479,9 +479,7 @@ app.whenReady().then(async () => {
     shell.openExternal(`${websiteUrl}/silent-auth`)
   } else if (isAuthValid() && isTokenExpired()) {
     console.log('[auth] Token expired, refreshing via silent auth...')
-    const { shell } = require('electron')
-    const websiteUrl = process.env.WEBSITE_URL || 'https://annatype.io'
-    shell.openExternal(`${websiteUrl}/silent-auth`)
+    ensureFreshAuthentication().catch(() => console.warn('[auth] Sign-in refresh was not completed'))
   }
 
   // Apply launch at login setting
