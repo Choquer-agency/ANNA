@@ -60,3 +60,20 @@ test('signing out during refresh cancels the request without requesting speech a
 test('a concurrent request reuses an already-renewed token instead of opening another tab', async () => {
   const state = setup(); state.change('renewed'); await state.ensureFresh(true, 'original'); assert.equal(state.opens, 0)
 })
+test('desktop auth permits a still-valid token inside the startup safety window', async () => {
+  const settings = new Map(); let opens = 0
+  const module = { exports: {} }
+  const code = transformSync(readFileSync('src/main/auth.ts', 'utf8'), { loader: 'ts', format: 'cjs' }).code
+  runInNewContext(code, { module, exports: module.exports, Buffer, process: { env: {} }, console, require: name => ({
+    './db': { getSetting: key => settings.get(key), setSetting: (key, value) => settings.set(key, value) },
+    'electron': { shell: { openExternal: async () => { opens++ } } },
+    './auth-recovery': moduleRef.exports,
+  }[name] || require(name)) })
+  settings.set('auth_token', 'header.' + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 120 })).toString('base64url') + '.signature')
+  assert.equal(module.exports.isTokenExpired(), true)
+  assert.equal(module.exports.isTokenExpired(0), false)
+  assert.equal(await module.exports.withFreshAuthentication(async () => 'authorized'), 'authorized')
+  assert.equal(opens, 0)
+  let cleared = false; module.exports.clearAuthTokens(); module.exports.applyAuthToClient({ clearAuth: () => { cleared = true } })
+  assert.equal(cleared, true)
+})

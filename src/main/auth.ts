@@ -37,13 +37,13 @@ export function isAuthenticated(): boolean {
 }
 
 /** Check if the stored JWT token is expired */
-export function isTokenExpired(): boolean {
+export function isTokenExpired(safetyWindowMs = 5 * 60 * 1000): boolean {
   const token = getStoredToken()
   if (!token) return true
   try {
     const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString())
     // Consider expired if within 5 minutes of expiry
-    return !Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now() + 5 * 60 * 1000
+    return !Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now() + safetyWindowMs
   } catch {
     return true
   }
@@ -106,7 +106,9 @@ export function getEffectiveUserId(): string {
 
 const recovery = createAuthRecovery({
   getToken: getStoredToken,
-  isExpired: isTokenExpired,
+  // A browser handoff may return the same still-valid token near expiry.
+  // Only block speech for actual expiry; server rejections still force recovery.
+  isExpired: () => isTokenExpired(0),
   onTokenChanged: listener => {
     tokenListeners.add(listener)
     return () => { tokenListeners.delete(listener) }
