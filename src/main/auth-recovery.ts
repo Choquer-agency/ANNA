@@ -1,14 +1,14 @@
-/** Browser-assisted renewal for desktop sessions handed off by the website. */
+/** Single-flight renewal for persistent desktop sessions. */
 export function createAuthRecovery(options: {
   getToken: () => string | null
   isExpired: () => boolean
   onTokenChanged: (listener: () => void) => () => void
-  openSignIn: () => Promise<void>
+  renewSession: () => Promise<void>
   timeoutMs?: number
 }) {
   let pending: Promise<void> | null = null
   let lastFailure = 0
-  const message = 'Your Anna sign-in needs refreshing. Complete sign-in in your browser, choose Open Anna, then retry. Your recording is saved.'
+  const message = 'Your Anna sign-in needs refreshing. Sign in inside Anna, then retry. Your recording is saved.'
 
   function ensureFresh(force = false, rejectedToken?: string | null): Promise<void> {
     const token = options.getToken()
@@ -37,7 +37,7 @@ export function createAuthRecovery(options: {
         else if (next !== token && !options.isExpired()) finish()
       })
       timer = setTimeout(() => finish(new Error(message)), options.timeoutMs ?? 90_000)
-      Promise.resolve().then(options.openSignIn).catch(() => finish(new Error(message)))
+      Promise.resolve().then(options.renewSession).catch(() => finish(new Error(message)))
     })
     pending = renewal.finally(() => { pending = null })
     return pending

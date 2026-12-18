@@ -64,7 +64,7 @@ import { trackMainEvent, shutdownPostHog } from './analytics'
 import { getPlatform } from './platform'
 import { createTray, destroyTray } from './tray'
 import { initConvex, enableSync, disableSync, getConvexStatus, syncSession, runCatchUpSync, registerUserInConvex, refreshClientAuth, ensureClient, fetchRegistrationProfile, updateProfileNameInConvex, updateProfileImageInConvex, fetchWordUsage, syncSettingToCloud, pullSettingsFromCloud } from './convex'
-import { isAuthenticated as isAuthValid, isTokenExpired, ensureFreshAuthentication, storeAuthTokens, clearAuthTokens } from './auth'
+import { isAuthenticated as isAuthValid, isTokenExpired, ensureFreshAuthentication, onAuthTokensChanged, onSignInRequired, signInWithPassword, storeAuthTokens, clearAuthTokens } from './auth'
 import { getSubscriptionStatus, startSubscriptionRefresh, refreshSubscription, loadCachedSubscription, onSubscriptionChange } from './subscription'
 import { seedBuiltinPacks } from './vocabulary'
 import { registerLocalModelIpc } from './transcribe/providers/local'
@@ -470,16 +470,12 @@ app.whenReady().then(async () => {
   // Small delay to ensure renderer is loaded
   setTimeout(() => sendHotkeyInfo(currentHotkey), 1000)
 
-  // Silent auth: on first launch without a token, auto-open browser to check for existing session
-  // Also refresh expired tokens on subsequent launches
-  if (!isAuthValid() && !getSetting('has_launched_before')) {
-    setSetting('has_launched_before', 'true')
-    const { shell } = require('electron')
-    const websiteUrl = process.env.WEBSITE_URL || 'https://annatype.io'
-    shell.openExternal(`${websiteUrl}/silent-auth`)
-  } else if (isAuthValid() && isTokenExpired()) {
-    console.log('[auth] Token expired, refreshing via silent auth...')
-    ensureFreshAuthentication().catch(() => console.warn('[auth] Sign-in refresh was not completed'))
+  onAuthTokensChanged(() => refreshClientAuth())
+  onSignInRequired(() => mainWindow?.webContents.send('auth:changed', { isAuthenticated: false }))
+
+  // Existing persistent sessions renew quietly; first-time users see in-app sign-in.
+  if (isAuthValid() && isTokenExpired()) {
+    ensureFreshAuthentication().catch(() => console.warn('[auth] Session renewal could not complete'))
   }
 
   // Apply launch at login setting
@@ -675,6 +671,17 @@ app.whenReady().then(async () => {
   ipcMain.handle('auth:get-status', () => ({
     isAuthenticated: isAuthValid(),
   }))
+
+  ipcMain.handle('auth:sign-in-password', async (_event, email: string, password: string) => {
+    await signInWithPassword(email, password)
+    refreshClientAuth()
+    enableSync()
+    refreshSubscription().catch(() => {})
+    reconcileWordUsage()
+    const profile = await fetchRegistrationProfile().catch(() => null)
+    if (profile) storeProfileLocally(profile.name, profile.email, profile.profileImageUrl)
+    mainWindow?.webContents.send('auth:changed', { isAuthenticated: true })
+  })
 
   ipcMain.handle('auth:open-sign-in', () => {
     const { shell } = require('electron')

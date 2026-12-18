@@ -1,9 +1,16 @@
 import { getSetting, setSetting } from './db'
 import { ConvexHttpClient } from 'convex/browser'
-import { shell } from 'electron'
+import { safeStorage } from 'electron'
+import { anyApi } from 'convex/server'
 import { createAuthRecovery } from './auth-recovery'
 
 const tokenListeners = new Set<() => void>()
+export function onAuthTokensChanged(listener: () => void): () => void {
+  tokenListeners.add(listener)
+  return () => { tokenListeners.delete(listener) }
+}
+let requireSignIn = (): void => {}
+export function onSignInRequired(listener: () => void): void { requireSignIn = listener }
 const TOKEN_KEY = 'auth_token'
 const REFRESH_TOKEN_KEY = 'auth_refresh_token'
 
@@ -12,14 +19,25 @@ export function getStoredToken(): string | null {
 }
 
 export function getStoredRefreshToken(): string | null {
-  return getSetting(REFRESH_TOKEN_KEY) ?? null
+  const stored = getSetting(REFRESH_TOKEN_KEY)
+  if (!stored || !safeStorage.isEncryptionAvailable()) return null
+  try {
+    if (stored.startsWith('encrypted:')) return safeStorage.decryptString(Buffer.from(stored.slice(10), 'base64'))
+    // Upgrade any credential saved by an older development build.
+    setSetting(REFRESH_TOKEN_KEY, 'encrypted:' + safeStorage.encryptString(stored).toString('base64'))
+    return stored
+  } catch { return null }
 }
 
 export function storeAuthTokens(token: string, refreshToken?: string): void {
-  setSetting(TOKEN_KEY, token)
   if (refreshToken) {
-    setSetting(REFRESH_TOKEN_KEY, refreshToken)
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable. Please restart Anna.')
+    setSetting(REFRESH_TOKEN_KEY, 'encrypted:' + safeStorage.encryptString(refreshToken).toString('base64'))
+  } else {
+    // A browser handoff must never inherit another session's refresh credential.
+    setSetting(REFRESH_TOKEN_KEY, '')
   }
+  setSetting(TOKEN_KEY, token)
   for (const listener of tokenListeners) listener()
   console.log('[auth] Tokens stored')
 }
@@ -33,7 +51,7 @@ export function clearAuthTokens(): void {
 
 export function isAuthenticated(): boolean {
   const token = getStoredToken()
-  return !!token && token.length > 0
+  return !!token && (!isTokenExpired(0) || !!getStoredRefreshToken())
 }
 
 /** Check if the stored JWT token is expired */
@@ -113,8 +131,27 @@ const recovery = createAuthRecovery({
     tokenListeners.add(listener)
     return () => { tokenListeners.delete(listener) }
   },
-  openSignIn: () => shell.openExternal(`${process.env.WEBSITE_URL || 'https://annatype.io'}/silent-auth`)
+  renewSession: async () => {
+    const refreshToken = getStoredRefreshToken()
+    if (!refreshToken) { requireSignIn(); throw new Error('Please sign in inside Anna to enable automatic session renewal.') }
+    const result = await authClient().action(anyApi.auth.signIn, { refreshToken })
+    if (!result?.tokens?.token || !result.tokens.refreshToken) { clearAuthTokens(); requireSignIn(); throw new Error('Your session has ended. Please sign in inside Anna again.') }
+    storeAuthTokens(result.tokens.token, result.tokens.refreshToken)
+  }
 })
 
 export const ensureFreshAuthentication = recovery.ensureFresh
 export const withFreshAuthentication = recovery.withFreshAuth
+
+function authClient(): ConvexHttpClient {
+  if (!process.env.CONVEX_URL) throw new Error('Account service is unavailable.')
+  // Refresh and password sign-in must not carry an expired access token.
+  return new ConvexHttpClient(process.env.CONVEX_URL)
+}
+
+export async function signInWithPassword(email: string, password: string): Promise<void> {
+  if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password || email.length > 320 || password.length > 4096) throw new Error('Enter your email and password.')
+  const result = await authClient().action(anyApi.auth.signIn, { provider: 'password', params: { email: email.trim(), password, flow: 'signIn' } })
+  if (!result?.tokens?.token || !result.tokens.refreshToken) throw new Error('Could not sign in. Check your email and password.')
+  storeAuthTokens(result.tokens.token, result.tokens.refreshToken)
+}
