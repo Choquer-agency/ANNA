@@ -106,3 +106,49 @@ test('desktop refresh rotates encrypted credentials once across simultaneous req
   module.exports.clearAuthTokens(); assert.equal(module.exports.getStoredRefreshToken(), null)
   settings.set('auth_token', jwt(1)); assert.equal(module.exports.isAuthenticated(), false)
 })
+test('expired stored speech tokens reach authentication recovery instead of reporting Deepgram unavailable', async () => {
+  const module = { exports: {} }; let renewed = 0
+  runInNewContext(transformSync(readFileSync('src/main/speech-auth.ts','utf8'), {loader:'ts',format:'cjs'}).code, {
+    module,exports:module.exports,process:{env:{CONVEX_URL:'https://example.convex.cloud'}},
+    require: name => ({
+      electron:{app:{isPackaged:true}},'convex/server':{anyApi:{speech:{deepgramToken:'grant'}}},
+      './convex':{ensureClient:()=>({action:async()=>({token:'temporary'})})},
+      './auth':{getStoredToken:()=> 'expired-token',withFreshAuthentication:async operation=>{renewed++;return operation()}},
+    }[name] || require(name))
+  })
+  assert.equal(module.exports.hasDeepgramAccess(),true)
+  assert.equal(await module.exports.deepgramAuthorization(),'Bearer temporary')
+  assert.equal(renewed,1)
+})
+function googleFixture() {
+  const settings = new Map(), calls = []; let invalid = false
+  class Client { async action(_ref, args) {
+    calls.push(args)
+    if(args.provider==='google') return {redirect:'https://example.convex.site/api/auth/signin/google',verifier:'bound-verifier'}
+    assert.equal(args.verifier,'bound-verifier'); assert.equal(args.params.code,'one-time-code')
+    return invalid ? {tokens:null} : {tokens:{token:'fresh-access',refreshToken:'fresh-refresh'}}
+  }}
+  const module={exports:{}}
+  runInNewContext(transformSync(readFileSync('src/main/auth.ts','utf8'),{loader:'ts',format:'cjs'}).code,{
+    module,exports:module.exports,Buffer,console,URL,process:{env:{CONVEX_URL:'https://example.convex.cloud'}},require:name=>({
+      './db':{getSetting:k=>settings.get(k),setSetting:(k,v)=>settings.set(k,v)},
+      electron:{safeStorage:{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from('sealed:'+s),decryptString:b=>b.toString().slice(7)}},
+      'convex/browser':{ConvexHttpClient:Client},'convex/server':{anyApi:{auth:{signIn:'auth:signIn'}}},'./auth-recovery':moduleRef.exports
+    }[name]||require(name))
+  })
+  return {auth:module.exports,settings,calls,reject:()=>{invalid=true}}
+}
+test('Google code exchange binds the desktop verifier and saves renewable encrypted credentials',async()=>{
+ const f=googleFixture();await f.auth.startGoogleSignIn();assert.equal(f.calls[0].params.redirectTo,'/api/desktop-auth/callback')
+ assert.ok(!f.settings.get('google_desktop_pending').includes('bound-verifier'))
+ await f.auth.finishGoogleSignIn('one-time-code')
+ assert.equal(f.auth.getStoredRefreshToken(),'fresh-refresh');assert.equal(f.settings.get('google_desktop_pending'),'')
+ assert.notEqual(f.settings.get('auth_refresh_token'),'fresh-refresh')
+ await assert.rejects(f.auth.finishGoogleSignIn('one-time-code'),/Start Google/)
+})
+test('unsolicited or failed Google callback cannot establish an authenticated session',async()=>{
+ const f=googleFixture();await assert.rejects(f.auth.finishGoogleSignIn('one-time-code'),/Start Google/)
+ await f.auth.startGoogleSignIn();f.reject();await assert.rejects(f.auth.finishGoogleSignIn('one-time-code'),/Could not complete/)
+ assert.equal(f.auth.getStoredToken(),null)
+ f.auth.clearAuthTokens();assert.equal(f.settings.get('google_desktop_pending'),'')
+})

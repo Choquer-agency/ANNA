@@ -45,6 +45,7 @@ export function storeAuthTokens(token: string, refreshToken?: string): void {
 export function clearAuthTokens(): void {
   setSetting(TOKEN_KEY, '')
   setSetting(REFRESH_TOKEN_KEY, '')
+  setSetting('google_desktop_pending', '')
   for (const listener of tokenListeners) listener()
   console.log('[auth] Tokens cleared')
 }
@@ -154,4 +155,29 @@ export async function signInWithPassword(email: string, password: string): Promi
   const result = await authClient().action(anyApi.auth.signIn, { provider: 'password', params: { email: email.trim(), password, flow: 'signIn' } })
   if (!result?.tokens?.token || !result.tokens.refreshToken) throw new Error('Could not sign in. Check your email and password.')
   storeAuthTokens(result.tokens.token, result.tokens.refreshToken)
+}
+
+const GOOGLE_PENDING = 'google_desktop_pending'
+export async function startGoogleSignIn(): Promise<string> {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable.')
+  const callback = '/api/desktop-auth/callback'
+  const result = await authClient().action(anyApi.auth.signIn, { provider: 'google', params: { redirectTo: callback } })
+  if (typeof result?.redirect !== 'string' || typeof result.verifier !== 'string' || new URL(result.redirect).protocol !== 'https:') throw new Error('Could not start Google sign-in.')
+  setSetting(GOOGLE_PENDING, safeStorage.encryptString(JSON.stringify({ verifier: result.verifier, expires: Date.now() + 10 * 60_000 })).toString('base64'))
+  return result.redirect
+}
+
+export async function finishGoogleSignIn(code: string): Promise<string> {
+  const stored = getSetting(GOOGLE_PENDING)
+  if (!stored || !safeStorage.isEncryptionAvailable() || !code || code.length > 4096) throw new Error('Start Google sign-in inside Anna again.')
+  const pending = JSON.parse(safeStorage.decryptString(Buffer.from(stored, 'base64')))
+  if (!Number.isFinite(pending.expires) || pending.expires < Date.now() || typeof pending.verifier !== 'string') {
+    setSetting(GOOGLE_PENDING, '')
+    throw new Error('Google sign-in expired. Please try again.')
+  }
+  const result = await authClient().action(anyApi.auth.signIn, { params: { code }, verifier: pending.verifier })
+  if (!result?.tokens?.token || !result.tokens.refreshToken) throw new Error('Could not complete Google sign-in. Please try again.')
+  setSetting(GOOGLE_PENDING, '')
+  storeAuthTokens(result.tokens.token, result.tokens.refreshToken)
+  return result.tokens.token
 }

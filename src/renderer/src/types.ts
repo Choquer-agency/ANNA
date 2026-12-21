@@ -53,6 +53,7 @@ declare global {
         cb: (data: { modelKey: string; percent: number; downloaded: number; total: number }) => void
       ) => () => void
 
+      signInWithGoogle: () => Promise<void>
       signInWithPassword: (email: string, password: string) => Promise<void>
 
       // User registration (onboarding)

@@ -29,7 +29,7 @@ export function SignInGate({ onSignedIn }: SignInGateProps): React.JSX.Element {
         <div className="bg-surface-raised rounded-[20px] shadow-medium p-10 w-full max-w-sm">
           <AnnaLogo className="h-6 text-ink mx-auto mb-8" />
           <h1 className="text-xl font-bold mb-2 text-center">Sign in to Anna</h1>
-          <p className="text-ink-muted text-sm mb-6 text-center">Sign in with email to keep your session up to date automatically.</p>
+          <p className="text-ink-muted text-sm mb-6 text-center">Sign in to keep your session up to date automatically.</p>
           <form onSubmit={event => void submit(event)} className="space-y-4">
             <label className="block text-sm font-medium">Email
               <input type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} disabled={loading} className="mt-1 w-full px-3 py-2 rounded-xl border border-border bg-surface-raised" />
@@ -41,7 +41,7 @@ export function SignInGate({ onSignedIn }: SignInGateProps): React.JSX.Element {
             <button type="submit" disabled={loading} className="w-full font-semibold py-3 rounded-xl bg-primary text-white disabled:opacity-50">{loading ? 'Signing in…' : 'Sign in'}</button>
           </form>
           <div className="mt-5 flex justify-between gap-3 text-xs text-primary">
-            <button onClick={() => void window.annaAPI.openWeb('login')}>Continue with Google or Apple</button>
+            <button disabled={loading} onClick={() => { setError(''); void window.annaAPI.signInWithGoogle().catch(() => setError('Could not start Google sign-in. Please try again.')) }}>Continue with Google</button>
             <button onClick={() => void window.annaAPI.openWeb('signup')}>Create account</button>
           </div>
         </div>

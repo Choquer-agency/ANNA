@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('annaAPI', {
   updateVocabularyPack: (id: string, data: unknown): Promise<void> => ipcRenderer.invoke('vocab:update', id, data),
   deleteVocabularyPack: (id: string): Promise<void> => ipcRenderer.invoke('vocab:delete', id),
 
+  signInWithGoogle: (): Promise<void> => ipcRenderer.invoke('auth:sign-in-google'),
   signInWithPassword: (email: string, password: string): Promise<void> => ipcRenderer.invoke('auth:sign-in-password', email, password),
 
   // User registration (onboarding)

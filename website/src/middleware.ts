@@ -1,3 +1,5 @@
+import { NextResponse } from 'next/server'
+
 import {
   convexAuthNextjsMiddleware,
   createRouteMatcher,
@@ -14,7 +16,7 @@ if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
 
 const isProtectedRoute = createRouteMatcher(['/dashboard(.*)'])
 
-export default convexAuthNextjsMiddleware(async (request, { convexAuth }) => {
+const authMiddleware = convexAuthNextjsMiddleware(async (request, { convexAuth }) => {
   if (isProtectedRoute(request) && !(await convexAuth.isAuthenticated())) {
     return nextjsMiddlewareRedirect(request, '/login')
   }
@@ -22,4 +24,10 @@ export default convexAuthNextjsMiddleware(async (request, { convexAuth }) => {
 
 export const config = {
   matcher: ['/((?!.*\\..*|_next).*)', '/', '/(api|trpc)(.*)'],
+}
+
+// Desktop owns the OAuth verifier and must exchange this code itself.
+export default function middleware(...args: Parameters<typeof authMiddleware>) {
+  if (args[0].nextUrl.pathname === '/api/desktop-auth/callback') return NextResponse.next()
+  return authMiddleware(...args)
 }

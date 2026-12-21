@@ -1,5 +1,6 @@
 import { app, clipboard } from 'electron'
 import { syncSession } from './convex'
+import { isAuthenticated } from './auth'
 import { join } from 'path'
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statfsSync } from 'fs'
 import { getPlatform } from './platform'
@@ -838,6 +839,12 @@ export async function handleHotkeyToggle(): Promise<void> {
 
     await runPipeline(wavBuffer, activeWin, durationMs, clipboardCtx, streamedTranscript, stoppedAt)
   } else {
+    // A legacy expired login cannot renew. Prompt before capturing new audio.
+    if (app.isPackaged && !isAuthenticated()) {
+      mainWindowRef?.webContents.send('auth:changed', { isAuthenticated: false })
+      sendError('Please sign in inside Anna before recording. Your existing recordings and transcripts are saved.')
+      return
+    }
     // Paywall check — block recording if free user exceeds weekly word limit
     try {
       const sub = getSubscriptionStatus()

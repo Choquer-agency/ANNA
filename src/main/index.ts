@@ -64,7 +64,7 @@ import { trackMainEvent, shutdownPostHog } from './analytics'
 import { getPlatform } from './platform'
 import { createTray, destroyTray } from './tray'
 import { initConvex, enableSync, disableSync, getConvexStatus, syncSession, runCatchUpSync, registerUserInConvex, refreshClientAuth, ensureClient, fetchRegistrationProfile, updateProfileNameInConvex, updateProfileImageInConvex, fetchWordUsage, syncSettingToCloud, pullSettingsFromCloud } from './convex'
-import { isAuthenticated as isAuthValid, isTokenExpired, ensureFreshAuthentication, onAuthTokensChanged, onSignInRequired, signInWithPassword, storeAuthTokens, clearAuthTokens } from './auth'
+import { isAuthenticated as isAuthValid, isTokenExpired, ensureFreshAuthentication, onAuthTokensChanged, onSignInRequired, startGoogleSignIn, finishGoogleSignIn, signInWithPassword, storeAuthTokens, clearAuthTokens } from './auth'
 import { getSubscriptionStatus, startSubscriptionRefresh, refreshSubscription, loadCachedSubscription, onSubscriptionChange } from './subscription'
 import { seedBuiltinPacks } from './vocabulary'
 import { registerLocalModelIpc } from './transcribe/providers/local'
@@ -224,14 +224,15 @@ function storeProfileLocally(name: string, email: string, profileImageUrl?: stri
 }
 
 // Handle deep link URL
-function handleDeepLink(url: string): void {
-  console.log('[auth] Deep link received:', url.replace(/token=[^&]+/, 'token=***'))
+async function handleDeepLink(url: string): Promise<void> {
+  console.log('[auth] Deep link received:', url.replace(/(token|code)=[^&]+/g, '$1=***'))
   try {
     const parsed = new URL(url)
     if (parsed.host === 'auth' || parsed.pathname === '//auth' || parsed.pathname === '/auth') {
-      const token = parsed.searchParams.get('token')
+      const code = parsed.searchParams.get('code')
+      const token = code ? await finishGoogleSignIn(code) : parsed.searchParams.get('token')
       if (token) {
-        storeAuthTokens(token)
+        if (!code) storeAuthTokens(token)
         refreshClientAuth()
         // Enable sync automatically on auth
         enableSync()
@@ -671,6 +672,12 @@ app.whenReady().then(async () => {
   ipcMain.handle('auth:get-status', () => ({
     isAuthenticated: isAuthValid(),
   }))
+
+  ipcMain.handle('auth:sign-in-google', async () => {
+    const url = await startGoogleSignIn()
+    const { shell } = require('electron')
+    await shell.openExternal(url)
+  })
 
   ipcMain.handle('auth:sign-in-password', async (_event, email: string, password: string) => {
     await signInWithPassword(email, password)
